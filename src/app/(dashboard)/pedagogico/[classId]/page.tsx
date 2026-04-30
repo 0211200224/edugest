@@ -3,203 +3,214 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Topbar } from '@/components/layout/topbar'
-import { classes, students, attendanceSummary, getSubjectsByClass } from '@/lib/mock-data'
-import { ArrowLeft, AlertTriangle, BookOpen } from 'lucide-react'
+import { useTurmas, useAlunosByTurma, useDisciplinas, useFrequenciaSummary } from '@/lib/queries/hooks'
+import { ArrowLeft, AlertTriangle, BookOpen, Users, GraduationCap, ClipboardList, Loader2, User } from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { formatCurrency, formatDate } from '@/lib/utils'
 
 export default function TurmaPage({ params }: { params: { classId: string } }) {
   const router = useRouter()
   const [tab, setTab] = useState<'students' | 'attendance'>('students')
   const [selectedSubject, setSubject] = useState('')
 
-  const turma        = classes.find(c => c.id === params.classId)
-  const classStudents = students.filter(s => s.classId === params.classId)
-  const classSubjects = getSubjectsByClass(params.classId)
+  const { data: turmas, isLoading: loadingTurmas } = useTurmas()
+  const turma = turmas?.find(c => c.id === params.classId)
+  
+  const { data: alunos, isLoading: loadingAlunos } = useAlunosByTurma(params.classId)
+  const { data: disciplinas, isLoading: loadingDisciplinas } = useDisciplinas(turma?.classe_id)
+  const { data: frequencias, isLoading: loadingFreq } = useFrequenciaSummary({ turma_id: params.classId, disciplina_id: selectedSubject || undefined })
 
-  if (!turma) return null
-
-  if (!selectedSubject && classSubjects.length > 0) {
-    setSubject(classSubjects[0].id)
+  if (!selectedSubject && disciplinas && disciplinas.length > 0) {
+    setSubject(disciplinas[0].id)
   }
 
   const tabStyle = (t: string) => ({
-    padding: '8px 16px', borderRadius: '8px', fontSize: '13px', fontWeight: 500,
-    cursor: 'pointer', border: 'none',
+    padding: '10px 20px', borderRadius: '10px', fontSize: '13px', fontWeight: 600,
+    cursor: 'pointer', border: 'none', transition: 'all 0.2s',
     background: tab === t ? '#15803d' : 'transparent',
     color: tab === t ? '#fff' : '#6b7280',
   })
 
-  // Frequencia simulada por disciplina e aluno
-  const getFreq = (studentId: string) => {
-    const base = attendanceSummary.find(a => a.studentId === studentId)
-    if (!base) return { attended: 40, total: 45, pct: 88.9, atRisk: false }
-    return { attended: base.attended, total: base.totalClasses, pct: base.percentage, atRisk: base.atRisk }
-  }
-
   return (
     <>
-      <Topbar title={turma.name} />
+      <Topbar title={turma?.nome || 'Detalhes da Turma'} />
       <main style={{ flex: 1, overflowY: 'auto', padding: '24px', background: '#f0fdf4' }}>
 
-        <button onClick={() => router.back()} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#16a34a', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', marginBottom: '20px' }}>
-          <ArrowLeft size={16} /> Voltar
-        </button>
+        <motion.button 
+          whileHover={{ x: -4 }}
+          onClick={() => router.back()} 
+          style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#16a34a', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, marginBottom: '24px' }}
+        >
+          <ArrowLeft size={16} /> Voltar para Turmas
+        </motion.button>
 
-        {/* Info turma */}
-        <div style={{ background: '#fff', borderRadius: '12px', padding: '20px', border: '1px solid #bbf7d0', marginBottom: '20px', display: 'flex', gap: '32px', flexWrap: 'wrap', alignItems: 'center' }}>
-          {[
-            { label: 'Turma',       value: turma.name },
-            { label: 'Director',    value: turma.teacherName },
-            { label: 'Turno',       value: turma.shift === 'morning' ? 'Manha' : 'Tarde' },
-            { label: 'Alunos',      value: `${turma.enrolled}/${turma.capacity}` },
-            { label: 'Disciplinas', value: String(classSubjects.length) },
-          ].map(f => (
-            <div key={f.label}>
-              <p style={{ fontSize: '11px', color: '#9ca3af', margin: '0 0 2px', fontWeight: 500, textTransform: 'uppercase' }}>{f.label}</p>
-              <p style={{ fontSize: '14px', fontWeight: 600, color: '#14532d', margin: 0 }}>{f.value}</p>
-            </div>
-          ))}
-        </div>
+        {/* Info Header */}
+        <motion.div 
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          style={{ background: '#fff', borderRadius: '20px', padding: '24px', border: '1px solid #bbf7d0', marginBottom: '24px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}
+        >
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '24px' }}>
+            {[
+              { label: 'Turma', value: turma?.nome, icon: BookOpen },
+              { label: 'Diretor de Turma', value: turma?.professor_id ? 'Professor Atribuído' : 'Não definido', icon: User },
+              { label: 'Turno', value: turma?.periodo === 'manha' ? 'Manhã' : 'Tarde', icon: ClipboardList },
+              { label: 'Ocupação', value: `${alunos?.length || 0} / ${turma?.capacidade || 40}`, icon: Users },
+              { label: 'Disciplinas', value: disciplinas?.length || 0, icon: GraduationCap },
+            ].map(f => (
+              <div key={f.label}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                  <f.icon size={14} color="#15803d" />
+                  <span style={{ fontSize: '11px', color: '#6b7280', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{f.label}</span>
+                </div>
+                <p style={{ fontSize: '15px', fontWeight: 800, color: '#14532d', margin: 0 }}>{f.value}</p>
+              </div>
+            ))}
+          </div>
+        </motion.div>
 
         {/* Tabs */}
-        <div style={{ display: 'flex', gap: '4px', marginBottom: '16px', background: '#fff', padding: '4px', borderRadius: '10px', border: '1px solid #bbf7d0', width: 'fit-content' }}>
-          <button style={tabStyle('students')}   onClick={() => setTab('students')}>Alunos e notas</button>
-          <button style={tabStyle('attendance')} onClick={() => setTab('attendance')}>Frequencia por disciplina</button>
+        <div style={{ display: 'flex', gap: '4px', marginBottom: '20px', background: '#fff', padding: '4px', borderRadius: '12px', border: '1px solid #bbf7d0', width: 'fit-content' }}>
+          <button style={tabStyle('students')}   onClick={() => setTab('students')}>Lista de Alunos</button>
+          <button style={tabStyle('attendance')} onClick={() => setTab('attendance')}>Assiduidade & Notas</button>
         </div>
 
-        {/* Tab Alunos */}
+        {/* Tab Lista de Alunos */}
         {tab === 'students' && (
-          <div style={{ background: '#fff', borderRadius: '12px', border: '1px solid #bbf7d0', overflow: 'hidden' }}>
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            style={{ background: '#fff', borderRadius: '20px', border: '1px solid #bbf7d0', overflow: 'hidden', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}
+          >
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: '#f9fafb' }}>
-                  {['Aluno', 'Numero', 'Frequencia geral', 'Estado', ''].map(h => (
-                    <th key={h} style={{ textAlign: 'left', padding: '10px 16px', fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
+                  {['Aluno', 'Código / BI', 'Sexo', 'Estado', ''].map(h => (
+                    <th key={h} style={{ textAlign: 'left', padding: '14px 20px', fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {classStudents.map((s, i) => {
-                  const att = attendanceSummary.find(a => a.studentId === s.id)
-                  return (
-                    <tr key={s.id}
-                      onClick={() => router.push(`/pedagogico/${params.classId}/${s.id}`)}
-                      style={{ borderBottom: i < classStudents.length - 1 ? '1px solid #f9fafb' : 'none', cursor: 'pointer' }}
-                      onMouseEnter={e => (e.currentTarget.style.background = '#f9fafb')}
-                      onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+                {loadingAlunos ? (
+                  [...Array(5)].map((_, i) => (
+                    <tr key={`skel-a-${i}`}><td colSpan={5} style={{ padding: '20px' }}><div style={{ height: '20px', background: '#f3f4f6', borderRadius: '4px', animation: 'pulse 2s infinite' }} /></td></tr>
+                  ))
+                ) : (
+                  alunos?.map((s, i) => (
+                    <motion.tr 
+                      key={s.id}
+                      whileHover={{ backgroundColor: '#f9fafb' }}
+                      style={{ borderBottom: i < (alunos?.length || 0) - 1 ? '1px solid #f9fafb' : 'none', cursor: 'pointer' }}
+                      onClick={() => router.push(`/secretaria/${s.id}`)}
                     >
-                      <td style={{ padding: '12px 16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: s.avatarColor, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: 700, color: '#fff', flexShrink: 0 }}>
-                            {s.photoInitials}
+                      <td style={{ padding: '16px 20px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: '#15803d', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 700, color: '#fff' }}>
+                            {s.nome[0]}
                           </div>
-                          <span style={{ fontSize: '13px', fontWeight: 500, color: '#111827' }}>{s.name}</span>
+                          <span style={{ fontSize: '14px', fontWeight: 600, color: '#111827' }}>{s.nome}</span>
                         </div>
                       </td>
-                      <td style={{ padding: '12px 16px', fontSize: '12px', color: '#6b7280', fontFamily: 'monospace' }}>{s.docNumber}</td>
-                      <td style={{ padding: '12px 16px' }}>
-                        {att ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <div style={{ width: '80px', height: '6px', background: '#f3f4f6', borderRadius: '99px' }}>
-                              <div style={{ height: '6px', borderRadius: '99px', background: att.atRisk ? '#ef4444' : '#16a34a', width: `${att.percentage}%` }} />
-                            </div>
-                            <span style={{ fontSize: '12px', fontWeight: 600, color: att.atRisk ? '#dc2626' : '#16a34a' }}>{att.percentage.toFixed(1)}%</span>
-                          </div>
-                        ) : <span style={{ fontSize: '12px', color: '#9ca3af' }}>—</span>}
+                      <td style={{ padding: '16px 20px', fontSize: '13px', color: '#6b7280', fontFamily: 'monospace' }}>{s.doc_numero}</td>
+                      <td style={{ padding: '16px 20px', fontSize: '13px', color: '#374151', fontWeight: 500 }}>{s.genero === 'M' ? 'Masculino' : 'Feminino'}</td>
+                      <td style={{ padding: '16px 20px' }}>
+                        <span style={{ background: s.activo ? '#dcfce7' : '#f3f4f6', color: s.activo ? '#166634' : '#6b7280', fontSize: '10px', fontWeight: 800, padding: '4px 10px', borderRadius: '99px', textTransform: 'uppercase' }}>
+                          {s.activo ? 'Regular' : 'Inactivo'}
+                        </span>
                       </td>
-                      <td style={{ padding: '12px 16px' }}>
-                        {att?.atRisk ? (
-                          <span style={{ background: '#fee2e2', color: '#991b1b', fontSize: '10px', fontWeight: 600, padding: '3px 8px', borderRadius: '99px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                            <AlertTriangle size={10} /> Em risco
-                          </span>
-                        ) : (
-                          <span style={{ background: '#dcfce7', color: '#166634', fontSize: '10px', fontWeight: 600, padding: '3px 8px', borderRadius: '99px' }}>Regular</span>
-                        )}
+                      <td style={{ padding: '16px 20px', textAlign: 'right' }}>
+                        <span style={{ fontSize: '13px', color: '#16a34a', fontWeight: 700 }}>Ver Perfil →</span>
                       </td>
-                      <td style={{ padding: '12px 16px' }}>
-                        <span style={{ fontSize: '12px', color: '#16a34a', fontWeight: 500 }}>Lancar notas →</span>
-                      </td>
-                    </tr>
-                  )
-                })}
+                    </motion.tr>
+                  ))
+                )}
+                {!loadingAlunos && alunos?.length === 0 && (
+                  <tr><td colSpan={5} style={{ padding: '40px', textAlign: 'center', color: '#9ca3af' }}>Nenhum aluno matriculado nesta turma.</td></tr>
+                )}
               </tbody>
             </table>
-          </div>
+          </motion.div>
         )}
 
-        {/* Tab Frequencia */}
+        {/* Tab Assiduidade & Notas */}
         {tab === 'attendance' && (
-          <div>
-            {/* Selector disciplina */}
-            <div style={{ background: '#fff', borderRadius: '12px', padding: '16px', border: '1px solid #bbf7d0', marginBottom: '16px', display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <BookOpen size={16} color="#15803d" />
-                <span style={{ fontSize: '13px', fontWeight: 500, color: '#14532d' }}>Disciplina:</span>
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+            {/* Subject Selector */}
+            <div style={{ background: '#fff', borderRadius: '16px', padding: '20px', border: '1px solid #bbf7d0', marginBottom: '20px', display: 'flex', gap: '16px', alignItems: 'center', overflowX: 'auto' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                <BookOpen size={18} color="#15803d" />
+                <span style={{ fontSize: '14px', fontWeight: 700, color: '#14532d' }}>Disciplina:</span>
               </div>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                {classSubjects.map(sub => (
+              <div style={{ display: 'flex', gap: '8px' }}>
+                {disciplinas?.map(sub => (
                   <button
                     key={sub.id}
                     onClick={() => setSubject(sub.id)}
                     style={{
-                      padding: '6px 12px', borderRadius: '99px', fontSize: '12px',
-                      fontWeight: selectedSubject === sub.id ? 600 : 400,
-                      cursor: 'pointer', border: 'none',
+                      padding: '8px 16px', borderRadius: '10px', fontSize: '13px',
+                      fontWeight: selectedSubject === sub.id ? 700 : 500,
+                      cursor: 'pointer', border: 'none', transition: 'all 0.2s',
                       background: selectedSubject === sub.id ? '#15803d' : '#f0fdf4',
-                      color: selectedSubject === sub.id ? '#fff' : '#374151',
-                      boxShadow: selectedSubject === sub.id ? 'none' : '0 0 0 1px #bbf7d0',
+                      color: selectedSubject === sub.id ? '#fff' : '#15803d',
+                      border: selectedSubject === sub.id ? '1px solid #15803d' : '1px solid #bbf7d0',
                     }}
                   >
-                    {sub.name}
+                    {sub.nome}
                   </button>
                 ))}
               </div>
             </div>
 
-            <div style={{ background: '#fff', borderRadius: '12px', border: '1px solid #bbf7d0', overflow: 'hidden' }}>
-              <div style={{ padding: '12px 16px', borderBottom: '1px solid #f0fdf4', background: '#f9fafb' }}>
-                <p style={{ fontSize: '12px', color: '#6b7280', margin: 0 }}>
-                  Frequencia da disciplina: <strong style={{ color: '#14532d' }}>
-                    {classSubjects.find(s => s.id === selectedSubject)?.name || '—'}
-                  </strong> — {classStudents.length} alunos
+            <div style={{ background: '#fff', borderRadius: '20px', border: '1px solid #bbf7d0', overflow: 'hidden', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
+              <div style={{ padding: '16px 24px', borderBottom: '1px solid #f0fdf4', background: '#f9fafb', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <p style={{ fontSize: '13px', color: '#6b7280', margin: 0, fontWeight: 600 }}>
+                  Controlo Académico: <strong style={{ color: '#14532d' }}>{disciplinas?.find(s => s.id === selectedSubject)?.nome}</strong>
                 </p>
+                <button style={{ padding: '8px 16px', borderRadius: '8px', background: '#15803d', color: '#fff', border: 'none', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}>
+                  Lançar Notas
+                </button>
               </div>
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={{ background: '#f9fafb' }}>
-                    {['Aluno', 'Total aulas', 'Presencas', 'Faltas', 'Percentagem', 'Estado'].map(h => (
-                      <th key={h} style={{ textAlign: 'left', padding: '10px 16px', fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
+                    {['Aluno', 'Aulas Dadas', 'Presenças', 'Faltas', 'Média Parcial', 'Estado'].map(h => (
+                      <th key={h} style={{ textAlign: 'left', padding: '14px 20px', fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {classStudents.map((s, i) => {
-                    const freq = getFreq(s.id)
+                  {alunos?.map((s, i) => {
+                    const freq = frequencias?.find(f => f.aluno_id === s.id)
+                    const totalAulas = freq?.total_aulas || 0
+                    const presencas = freq?.presencas || 0
+                    const pct = freq?.percentagem ?? 100
+
                     return (
-                      <tr key={s.id} style={{ borderBottom: i < classStudents.length - 1 ? '1px solid #f9fafb' : 'none' }}>
-                        <td style={{ padding: '12px 16px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                            <div style={{ width: '30px', height: '30px', borderRadius: '50%', background: s.avatarColor, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: 700, color: '#fff', flexShrink: 0 }}>
-                              {s.photoInitials}
+                      <tr key={s.id} style={{ borderBottom: i < (alunos?.length || 0) - 1 ? '1px solid #f9fafb' : 'none' }}>
+                        <td style={{ padding: '16px 20px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#f0fdf4', border: '1px solid #bbf7d0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: 700, color: '#15803d' }}>
+                              {s.nome[0]}
                             </div>
-                            <span style={{ fontSize: '13px', fontWeight: 500 }}>{s.name}</span>
+                            <span style={{ fontSize: '13px', fontWeight: 600 }}>{s.nome}</span>
                           </div>
                         </td>
-                        <td style={{ padding: '12px 16px', fontSize: '13px', color: '#374151' }}>{freq.total}</td>
-                        <td style={{ padding: '12px 16px', fontSize: '13px', color: '#16a34a', fontWeight: 600 }}>{freq.attended}</td>
-                        <td style={{ padding: '12px 16px', fontSize: '13px', color: '#dc2626', fontWeight: 600 }}>{freq.total - freq.attended}</td>
-                        <td style={{ padding: '12px 16px' }}>
+                        <td style={{ padding: '16px 20px', fontSize: '13px', color: '#6b7280' }}>{totalAulas}</td>
+                        <td style={{ padding: '16px 20px', fontSize: '13px', color: '#16a34a', fontWeight: 700 }}>{presencas}</td>
+                        <td style={{ padding: '16px 20px', fontSize: '13px', color: '#dc2626', fontWeight: 700 }}>{totalAulas - presencas}</td>
+                        <td style={{ padding: '16px 20px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <div style={{ width: '80px', height: '6px', background: '#f3f4f6', borderRadius: '99px' }}>
-                              <div style={{ height: '6px', borderRadius: '99px', background: freq.atRisk ? '#ef4444' : '#16a34a', width: `${freq.pct}%` }} />
+                            <div style={{ width: '80px', height: '6px', background: '#f3f4f6', borderRadius: '99px', overflow: 'hidden' }}>
+                              <div style={{ height: '100%', background: pct < 75 ? '#ef4444' : '#16a34a', width: `${pct}%` }} />
                             </div>
-                            <span style={{ fontSize: '12px', fontWeight: 600, color: freq.atRisk ? '#dc2626' : '#16a34a' }}>{freq.pct.toFixed(1)}%</span>
+                            <span style={{ fontSize: '12px', fontWeight: 800, color: pct < 75 ? '#dc2626' : '#16a34a' }}>{pct.toFixed(0)}%</span>
                           </div>
                         </td>
-                        <td style={{ padding: '12px 16px' }}>
-                          {freq.atRisk ? (
-                            <span style={{ background: '#fee2e2', color: '#991b1b', fontSize: '10px', fontWeight: 600, padding: '3px 8px', borderRadius: '99px' }}>Em risco</span>
+                        <td style={{ padding: '16px 20px' }}>
+                          {pct < 75 ? (
+                            <span style={{ background: '#fee2e2', color: '#991b1b', fontSize: '10px', fontWeight: 800, padding: '4px 10px', borderRadius: '99px' }}>EM RISCO</span>
                           ) : (
-                            <span style={{ background: '#dcfce7', color: '#166534', fontSize: '10px', fontWeight: 600, padding: '3px 8px', borderRadius: '99px' }}>Regular</span>
+                            <span style={{ background: '#dcfce7', color: '#166534', fontSize: '10px', fontWeight: 800, padding: '4px 10px', borderRadius: '99px' }}>REGULAR</span>
                           )}
                         </td>
                       </tr>
@@ -208,7 +219,7 @@ export default function TurmaPage({ params }: { params: { classId: string } }) {
                 </tbody>
               </table>
             </div>
-          </div>
+          </motion.div>
         )}
       </main>
     </>

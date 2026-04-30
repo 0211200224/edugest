@@ -2,265 +2,281 @@
 
 import { useState } from 'react'
 import { Topbar } from '@/components/layout/topbar'
-import { Plus, Search, Shield, ShieldOff, Eye, EyeOff, Key } from 'lucide-react'
+import { useUsers, useCreateUser, useToggleUserActive } from '@/lib/queries/hooks'
+import { Plus, Search, Shield, ShieldOff, Eye, EyeOff, Key, Loader2, UserCircle, Mail, Lock, X, CheckCircle } from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { formatDate } from '@/lib/utils'
 
 type Role = 'admin' | 'director' | 'secretary' | 'teacher' | 'hr'
 
-type SystemUser = {
-  id: string
-  name: string
-  email: string
-  role: Role
-  isActive: boolean
-  lastAccess: string
-  avatarInitials: string
-  avatarColor: string
-}
-
 const roleConfig: Record<Role, { label: string; bg: string; color: string; modules: string[] }> = {
-  admin:     { label: 'Administrador', bg: '#fee2e2', color: '#991b1b',  modules: ['Tudo'] },
-  director:  { label: 'Director',      bg: '#ede9fe', color: '#5b21b6',  modules: ['Dashboard', 'Configuracao', 'Relatorios'] },
-  secretary: { label: 'Secretaria',    bg: '#dbeafe', color: '#1e40af',  modules: ['Secretaria', 'Financeiro'] },
-  teacher:   { label: 'Professor',     bg: '#dcfce7', color: '#166534',  modules: ['Pedagogico (suas turmas)'] },
-  hr:        { label: 'RH',            bg: '#fef9c3', color: '#854d0e',  modules: ['RH'] },
+  admin:     { label: 'Administrador', bg: '#fee2e2', color: '#991b1b',  modules: ['Controlo Total'] },
+  director:  { label: 'Director',      bg: '#ede9fe', color: '#5b21b6',  modules: ['Dashboard', 'Configuração', 'Relatórios'] },
+  secretary: { label: 'Secretaria',    bg: '#dbeafe', color: '#1e40af',  modules: ['Alunos', 'Financeiro'] },
+  teacher:   { label: 'Professor',     bg: '#dcfce7', color: '#166534',  modules: ['Lançamento de Notas', 'Assiduidade'] },
+  hr:        { label: 'RH',            bg: '#fef9c3', color: '#854d0e',  modules: ['Funcionários', 'Folhas de Pagamento'] },
 }
-
-const mockUsers: SystemUser[] = [
-  { id: 'u1', name: 'Administrador',    email: 'admin@esn.edu.mz',       role: 'admin',     isActive: true,  lastAccess: '2026-03-22T09:00:00', avatarInitials: 'AD', avatarColor: '#ef4444' },
-  { id: 'u2', name: 'Carlos Mendes',    email: 'director@esn.edu.mz',    role: 'director',  isActive: true,  lastAccess: '2026-03-22T08:30:00', avatarInitials: 'CM', avatarColor: '#7c3aed' },
-  { id: 'u3', name: 'Fatima Sousa',     email: 'secretaria@esn.edu.mz',  role: 'secretary', isActive: true,  lastAccess: '2026-03-22T09:14:00', avatarInitials: 'FS', avatarColor: '#2563eb' },
-  { id: 'u4', name: 'Antonio Silva',    email: 'asilva@esn.edu.mz',      role: 'teacher',   isActive: true,  lastAccess: '2026-03-21T14:00:00', avatarInitials: 'AS', avatarColor: '#16a34a' },
-  { id: 'u5', name: 'Maria Costa',      email: 'mcosta@esn.edu.mz',      role: 'teacher',   isActive: true,  lastAccess: '2026-03-21T11:30:00', avatarInitials: 'MC', avatarColor: '#0891b2' },
-  { id: 'u6', name: 'Joao Ferreira',    email: 'jferreira@esn.edu.mz',   role: 'teacher',   isActive: true,  lastAccess: '2026-03-20T16:00:00', avatarInitials: 'JF', avatarColor: '#d97706' },
-  { id: 'u7', name: 'Pedro Alves',      email: 'rh@esn.edu.mz',          role: 'hr',        isActive: true,  lastAccess: '2026-03-19T10:00:00', avatarInitials: 'PA', avatarColor: '#ca8a04' },
-  { id: 'u8', name: 'Sofia Mendes',     email: 'smendes@esn.edu.mz',     role: 'teacher',   isActive: false, lastAccess: '2026-02-15T09:00:00', avatarInitials: 'SM', avatarColor: '#64748b' },
-]
 
 export default function UtilizadoresPage() {
-  const [users, setUsers]         = useState<SystemUser[]>(mockUsers)
-  const [search, setSearch]       = useState('')
-  const [filterRole, setRole]     = useState<Role | 'all'>('all')
-  const [showModal, setModal]     = useState(false)
-  const [showPass, setShowPass]   = useState(false)
-  const [selectedUser, setSelected] = useState<SystemUser | null>(null)
-  const [tab, setTab]             = useState<'users' | 'roles'>('users')
+  const { data: users, isLoading: loadingUsers } = useUsers()
+  const [search, setSearch] = useState('')
+  const [filterRole, setRole] = useState<Role | 'all'>('all')
+  const [showModal, setModal] = useState(false)
+  const [selectedUser, setSelected] = useState<any | null>(null)
+  const [tab, setTab] = useState<'users' | 'roles'>('users')
 
-  const filtered = users.filter(u => {
+  const toggleActiveMutation = useToggleUserActive()
+
+  const filtered = users?.filter(u => {
     const matchSearch = u.name.toLowerCase().includes(search.toLowerCase()) ||
       u.email.toLowerCase().includes(search.toLowerCase())
     const matchRole = filterRole === 'all' || u.role === filterRole
     return matchSearch && matchRole
   })
 
-  function toggleActive(id: string) {
-    setUsers(prev => prev.map(u => u.id === id ? { ...u, isActive: !u.isActive } : u))
-  }
-
-  function formatAccess(ts: string) {
-    const d = new Date(ts)
-    return new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(d)
-  }
-
   const tabStyle = (t: string) => ({
-    padding: '8px 16px', borderRadius: '8px', fontSize: '13px', fontWeight: 500,
-    cursor: 'pointer', border: 'none',
+    padding: '10px 20px', borderRadius: '10px', fontSize: '13px', fontWeight: 700,
+    cursor: 'pointer', border: 'none', transition: 'all 0.2s',
     background: tab === t ? '#15803d' : 'transparent',
     color: tab === t ? '#fff' : '#6b7280',
   })
 
-  const fieldStyle = { width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', background: '#f9fafb', fontSize: '13px', outline: 'none', boxSizing: 'border-box' as const }
-  const labelStyle = { display: 'block', fontSize: '12px', fontWeight: 500, color: '#374151', marginBottom: '6px' } as const
-
   return (
     <>
-      <Topbar title="Utilizadores" action={{ label: '+ Nova conta', onClick: () => { setSelected(null); setModal(true) } }} />
+      <Topbar title="Utilizadores & Segurança" action={{ label: 'Novo Utilizador', onClick: () => { setSelected(null); setModal(true) } }} />
       <main style={{ flex: 1, overflowY: 'auto', padding: '24px', background: '#f0fdf4' }}>
 
-        {/* Stats */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: '12px', marginBottom: '20px' }}>
+        {/* Dynamic Stats */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: '16px', marginBottom: '24px' }}>
           {[
-            { label: 'Total',        value: users.length,                                           color: '#14532d' },
-            { label: 'Activos',      value: users.filter(u => u.isActive).length,                   color: '#16a34a' },
-            { label: 'Professores',  value: users.filter(u => u.role === 'teacher').length,         color: '#0891b2' },
-            { label: 'Secretaria',   value: users.filter(u => u.role === 'secretary').length,       color: '#2563eb' },
-            { label: 'Inactivos',    value: users.filter(u => !u.isActive).length,                  color: '#9ca3af' },
+            { label: 'Total de Contas', value: users?.length ?? 0, color: '#14532d' },
+            { label: 'Sessões Activas', value: users?.filter(u => u.activo).length ?? 0, color: '#16a34a' },
+            { label: 'Docentes', value: users?.filter(u => u.role === 'teacher').length ?? 0, color: '#0891b2' },
+            { label: 'Bloqueados', value: users?.filter(u => !u.activo).length ?? 0, color: '#dc2626' },
           ].map(m => (
-            <div key={m.label} style={{ background: '#fff', borderRadius: '12px', padding: '14px 16px', border: '1px solid #bbf7d0', textAlign: 'center' }}>
-              <p style={{ fontSize: '24px', fontWeight: 700, color: m.color, margin: '0 0 4px', lineHeight: 1 }}>{m.value}</p>
-              <p style={{ fontSize: '11px', color: '#6b7280', margin: 0 }}>{m.label}</p>
-            </div>
+            <motion.div 
+              key={m.label} 
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              style={{ background: '#fff', borderRadius: '16px', padding: '20px', border: '1px solid #bbf7d0', boxShadow: '0 2px 4px rgba(0,0,0,0.02)' }}
+            >
+              <p style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280', margin: '0 0 8px', textTransform: 'uppercase' }}>{m.label}</p>
+              <p style={{ fontSize: '28px', fontWeight: 800, color: m.color, margin: 0, lineHeight: 1 }}>{m.value}</p>
+            </motion.div>
           ))}
         </div>
 
         {/* Tabs */}
-        <div style={{ display: 'flex', gap: '4px', marginBottom: '16px', background: '#fff', padding: '4px', borderRadius: '10px', border: '1px solid #bbf7d0', width: 'fit-content' }}>
-          <button style={tabStyle('users')} onClick={() => setTab('users')}>Contas de acesso</button>
-          <button style={tabStyle('roles')} onClick={() => setTab('roles')}>Papeis e permissoes</button>
+        <div style={{ display: 'flex', gap: '4px', marginBottom: '20px', background: '#fff', padding: '4px', borderRadius: '12px', border: '1px solid #bbf7d0', width: 'fit-content' }}>
+          <button style={tabStyle('users')} onClick={() => setTab('users')}>Contas de Acesso</button>
+          <button style={tabStyle('roles')} onClick={() => setTab('roles')}>Privilégios & Papéis</button>
         </div>
 
         {/* Tab Utilizadores */}
         {tab === 'users' && (
-          <div style={{ background: '#fff', borderRadius: '12px', border: '1px solid #bbf7d0', overflow: 'hidden' }}>
-            <div style={{ padding: '16px', borderBottom: '1px solid #f0fdf4', display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-              <div style={{ flex: 1, minWidth: '200px', position: 'relative' }}>
-                <Search size={14} color="#9ca3af" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }} />
-                <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Pesquisar utilizador..."
-                  style={{ width: '100%', padding: '8px 12px 8px 32px', borderRadius: '8px', border: '1px solid #bbf7d0', background: '#f9fafb', fontSize: '13px', outline: 'none', boxSizing: 'border-box' as const }} />
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            style={{ background: '#fff', borderRadius: '20px', border: '1px solid #bbf7d0', overflow: 'hidden', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}
+          >
+            <div style={{ padding: '20px 24px', borderBottom: '1px solid #f0fdf4', display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap', background: '#f9fafb' }}>
+              <div style={{ flex: 1, minWidth: '250px', position: 'relative' }}>
+                <Search size={16} color="#9ca3af" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
+                <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Pesquisar por nome ou email..."
+                  style={{ width: '100%', padding: '10px 12px 10px 40px', borderRadius: '10px', border: '1px solid #e5e7eb', background: '#fff', fontSize: '14px', outline: 'none' }} />
               </div>
               <select value={filterRole} onChange={e => setRole(e.target.value as Role | 'all')}
-                style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', background: '#f9fafb', fontSize: '13px', outline: 'none', color: '#374151' }}>
-                <option value="all">Todos os papeis</option>
+                style={{ padding: '10px 16px', borderRadius: '10px', border: '1px solid #e5e7eb', background: '#fff', fontSize: '14px', outline: 'none', color: '#374151', cursor: 'pointer' }}>
+                <option value="all">Todos os Níveis</option>
                 {Object.entries(roleConfig).map(([k, v]) => (
                   <option key={k} value={k}>{v.label}</option>
                 ))}
               </select>
-              <span style={{ fontSize: '12px', color: '#9ca3af' }}>{filtered.length} utilizadores</span>
             </div>
 
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
-                <tr style={{ background: '#f9fafb' }}>
-                  {['Utilizador', 'Email', 'Papel', 'Ultimo acesso', 'Estado', ''].map(h => (
-                    <th key={h} style={{ textAlign: 'left', padding: '10px 16px', fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
+                <tr style={{ background: '#fff' }}>
+                  {['Identidade', 'Papel', 'Último Acesso', 'Estado', ''].map(h => (
+                    <th key={h} style={{ textAlign: 'left', padding: '14px 24px', fontSize: '11px', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4', letterSpacing: '0.05em' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((u, i) => {
-                  const rc = roleConfig[u.role]
-                  return (
-                    <tr key={u.id} style={{ borderBottom: i < filtered.length - 1 ? '1px solid #f9fafb' : 'none', opacity: u.isActive ? 1 : 0.6 }}
-                      onMouseEnter={e => (e.currentTarget.style.background = '#f9fafb')}
-                      onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
-                      <td style={{ padding: '12px 16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: u.isActive ? u.avatarColor : '#9ca3af', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: 700, color: '#fff', flexShrink: 0 }}>
-                            {u.avatarInitials}
+                {loadingUsers ? (
+                  [...Array(5)].map((_, i) => (
+                    <tr key={`skel-u-${i}`}><td colSpan={5} style={{ padding: '24px' }}><div style={{ height: '24px', background: '#f3f4f6', borderRadius: '6px', animation: 'pulse 2s infinite' }} /></td></tr>
+                  ))
+                ) : (
+                  filtered?.map((u, i) => {
+                    const rc = roleConfig[u.role as Role] || roleConfig.teacher
+                    return (
+                      <motion.tr 
+                        key={u.id}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        whileHover={{ backgroundColor: '#f9fafb' }}
+                        style={{ borderBottom: i < (filtered?.length ?? 0) - 1 ? '1px solid #f9fafb' : 'none', opacity: u.activo ? 1 : 0.5 }}
+                      >
+                        <td style={{ padding: '16px 24px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: u.activo ? '#15803d' : '#9ca3af', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 800, color: '#fff' }}>
+                              {u.name[0]}
+                            </div>
+                            <div>
+                              <p style={{ fontSize: '14px', fontWeight: 700, color: '#111827', margin: 0 }}>{u.name}</p>
+                              <p style={{ fontSize: '12px', color: '#6b7280', margin: 0 }}>{u.email}</p>
+                            </div>
                           </div>
-                          <span style={{ fontSize: '13px', fontWeight: 500, color: '#111827' }}>{u.name}</span>
-                        </div>
-                      </td>
-                      <td style={{ padding: '12px 16px', fontSize: '12px', color: '#6b7280' }}>{u.email}</td>
-                      <td style={{ padding: '12px 16px' }}>
-                        <span style={{ background: rc.bg, color: rc.color, fontSize: '10px', fontWeight: 600, padding: '3px 8px', borderRadius: '99px' }}>{rc.label}</span>
-                      </td>
-                      <td style={{ padding: '12px 16px', fontSize: '12px', color: '#9ca3af' }}>{formatAccess(u.lastAccess)}</td>
-                      <td style={{ padding: '12px 16px' }}>
-                        {u.isActive ? (
-                          <span style={{ background: '#dcfce7', color: '#166534', fontSize: '10px', fontWeight: 600, padding: '3px 8px', borderRadius: '99px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                            <Shield size={9} /> Activo
-                          </span>
-                        ) : (
-                          <span style={{ background: '#f3f4f6', color: '#6b7280', fontSize: '10px', fontWeight: 600, padding: '3px 8px', borderRadius: '99px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                            <ShieldOff size={9} /> Bloqueado
-                          </span>
-                        )}
-                      </td>
-                      <td style={{ padding: '12px 16px' }}>
-                        <div style={{ display: 'flex', gap: '6px' }}>
-                          <button
-                            onClick={() => { setSelected(u); setModal(true) }}
-                            style={{ background: 'none', border: '1px solid #d1d5db', borderRadius: '6px', padding: '4px 8px', fontSize: '11px', color: '#374151', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                            <Key size={11} /> Reset senha
-                          </button>
-                          <button
-                            onClick={() => toggleActive(u.id)}
-                            style={{ background: 'none', border: `1px solid ${u.isActive ? '#fecaca' : '#bbf7d0'}`, borderRadius: '6px', padding: '4px 8px', fontSize: '11px', color: u.isActive ? '#dc2626' : '#16a34a', cursor: 'pointer' }}>
-                            {u.isActive ? 'Bloquear' : 'Activar'}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
+                        </td>
+                        <td style={{ padding: '16px 24px' }}>
+                          <span style={{ background: rc.bg, color: rc.color, fontSize: '10px', fontWeight: 800, padding: '4px 10px', borderRadius: '99px', textTransform: 'uppercase' }}>{rc.label}</span>
+                        </td>
+                        <td style={{ padding: '16px 24px', fontSize: '13px', color: '#6b7280' }}>
+                          {u.ultimo_acesso ? formatDate(u.ultimo_acesso) : 'Nunca acedeu'}
+                        </td>
+                        <td style={{ padding: '16px 24px' }}>
+                          {u.activo ? (
+                            <span style={{ color: '#16a34a', fontSize: '12px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}><Shield size={14} /> Activo</span>
+                          ) : (
+                            <span style={{ color: '#dc2626', fontSize: '12px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}><ShieldOff size={14} /> Bloqueado</span>
+                          )}
+                        </td>
+                        <td style={{ padding: '16px 24px', textAlign: 'right' }}>
+                          <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                            <button onClick={() => { setSelected(u); setModal(true) }} style={actionBtnStyle} title="Alterar Senha"><Key size={14} /></button>
+                            <button 
+                              disabled={toggleActiveMutation.isPending}
+                              onClick={() => toggleActiveMutation.mutate({ userId: u.id, activo: !u.activo })}
+                              style={{ ...actionBtnStyle, color: u.activo ? '#dc2626' : '#16a34a', borderColor: u.activo ? '#fecaca' : '#bbf7d0' }}
+                            >
+                              {toggleActiveMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : (u.activo ? <Lock size={14} /> : <Shield size={14} />)}
+                            </button>
+                          </div>
+                        </td>
+                      </motion.tr>
+                    )
+                  })
+                )}
               </tbody>
             </table>
-          </div>
+          </motion.div>
         )}
 
-        {/* Tab Papeis */}
+        {/* Tab Roles */}
         {tab === 'roles' && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,1fr)', gap: '16px' }}>
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '20px' }}>
             {Object.entries(roleConfig).map(([key, rc]) => (
-              <div key={key} style={{ background: '#fff', borderRadius: '12px', padding: '20px', border: '1px solid #bbf7d0' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
-                  <div>
-                    <span style={{ background: rc.bg, color: rc.color, fontSize: '12px', fontWeight: 600, padding: '4px 10px', borderRadius: '99px', display: 'inline-block', marginBottom: '8px' }}>{rc.label}</span>
-                    <p style={{ fontSize: '12px', color: '#6b7280', margin: 0 }}>
-                      {users.filter(u => u.role === key as Role).length} utilizador{users.filter(u => u.role === key as Role).length !== 1 ? 'es' : ''}
-                    </p>
+              <div key={key} style={{ background: '#fff', borderRadius: '20px', padding: '24px', border: '1px solid #bbf7d0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
+                  <span style={{ background: rc.bg, color: rc.color, fontSize: '13px', fontWeight: 800, padding: '6px 14px', borderRadius: '12px', textTransform: 'uppercase' }}>{rc.label}</span>
+                  <div style={{ width: '40px', height: '40px', background: '#f9fafb', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Shield size={20} color={rc.color} />
                   </div>
                 </div>
-                <div>
-                  <p style={{ fontSize: '11px', fontWeight: 600, color: '#374151', margin: '0 0 8px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Acesso a modulos:</p>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                    {rc.modules.map(m => (
-                      <span key={m} style={{ background: '#f0fdf4', color: '#14532d', fontSize: '11px', fontWeight: 500, padding: '3px 8px', borderRadius: '99px', border: '1px solid #bbf7d0' }}>
-                        {m}
-                      </span>
-                    ))}
-                  </div>
+                <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '20px' }}>Privilégios de acesso concedidos a este nível de utilizador.</p>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  {rc.modules.map(m => (
+                    <span key={m} style={{ background: '#f0fdf4', color: '#14532d', fontSize: '11px', fontWeight: 700, padding: '4px 10px', borderRadius: '99px', border: '1px solid #bbf7d0' }}>{m}</span>
+                  ))}
                 </div>
               </div>
             ))}
-          </div>
+          </motion.div>
         )}
       </main>
 
-      {/* Modal nova conta / reset senha */}
-      {showModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}>
-          <div style={{ background: '#fff', borderRadius: '16px', width: '100%', maxWidth: '460px', padding: '32px', margin: '16px', boxSizing: 'border-box' }}>
-            <h2 style={{ fontSize: '16px', fontWeight: 600, color: '#14532d', margin: '0 0 24px' }}>
-              {selectedUser ? `Reset senha — ${selectedUser.name}` : 'Nova conta de acesso'}
-            </h2>
-
-            {!selectedUser && (
-              <>
-                <div style={{ marginBottom: '16px' }}>
-                  <label style={labelStyle}>Nome completo</label>
-                  <input type="text" placeholder="Ex: Ana Joaquim" style={fieldStyle} />
-                </div>
-                <div style={{ marginBottom: '16px' }}>
-                  <label style={labelStyle}>Email</label>
-                  <input type="email" placeholder="Ex: ana@esn.edu.mz" style={fieldStyle} />
-                </div>
-                <div style={{ marginBottom: '16px' }}>
-                  <label style={labelStyle}>Papel no sistema</label>
-                  <select style={fieldStyle}>
-                    {Object.entries(roleConfig).map(([k, v]) => (
-                      <option key={k} value={k}>{v.label} — acesso a: {v.modules.join(', ')}</option>
-                    ))}
-                  </select>
-                </div>
-              </>
-            )}
-
-            <div style={{ marginBottom: '24px' }}>
-              <label style={labelStyle}>{selectedUser ? 'Nova palavra-passe' : 'Palavra-passe inicial'}</label>
-              <div style={{ position: 'relative' }}>
-                <input
-                  type={showPass ? 'text' : 'password'}
-                  placeholder="Minimo 8 caracteres"
-                  style={{ ...fieldStyle, paddingRight: '40px' }}
-                />
-                <button onClick={() => setShowPass(p => !p)} style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af', display: 'flex', alignItems: 'center' }}>
-                  {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
+      {/* Modal User Form */}
+      <AnimatePresence>
+        {showModal && (
+          <div style={modalOverlayStyle}>
+            <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} style={modalContentStyle}>
+              <div style={{ padding: '24px 32px', borderBottom: '1px solid #f0fdf4', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#14532d', margin: 0 }}>
+                  {selectedUser ? `Segurança: ${selectedUser.name}` : 'Novo Utilizador do Sistema'}
+                </h2>
+                <button onClick={() => setModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><X size={20} /></button>
               </div>
-            </div>
 
-            <div style={{ display: 'flex', gap: '12px' }}>
-              <button onClick={() => { setModal(false); setSelected(null) }} style={{ flex: 1, padding: '10px', borderRadius: '8px', border: '1px solid #d1d5db', background: '#fff', color: '#374151', fontSize: '13px', cursor: 'pointer' }}>
-                Cancelar
-              </button>
-              <button onClick={() => { setModal(false); setSelected(null) }} style={{ flex: 1, padding: '10px', borderRadius: '8px', background: '#15803d', color: '#fff', border: 'none', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
-                {selectedUser ? 'Confirmar reset' : 'Criar conta'}
-              </button>
-            </div>
+              <div style={{ padding: '32px' }}>
+                {selectedUser ? (
+                  <div style={{ textAlign: 'center' }}>
+                    <p style={{ fontSize: '14px', color: '#6b7280', marginBottom: '24px' }}>Redefinir as credenciais de acesso para este utilizador.</p>
+                    <div style={{ marginBottom: '20px' }}>
+                      <label style={labelStyle}>Nova Palavra-passe</label>
+                      <input type="password" placeholder="Mínimo 8 caracteres" style={fieldStyle} />
+                    </div>
+                    <button style={{ width: '100%', padding: '12px', borderRadius: '10px', background: '#15803d', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>Actualizar Credenciais</button>
+                  </div>
+                ) : (
+                  <NewUserForm onCancel={() => setModal(false)} />
+                )}
+              </div>
+            </motion.div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
     </>
   )
 }
+
+function NewUserForm({ onCancel }: { onCancel: () => void }) {
+  const [formData, setFormData] = useState({ name: '', email: '', role: 'teacher', password: '' })
+  const createMutation = useCreateUser()
+
+  const handleSubmit = async (e: any) => {
+    e.preventDefault()
+    try {
+      await createMutation.mutateAsync(formData)
+      onCancel()
+    } catch (err: any) {
+      alert(err.message)
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <div style={{ marginBottom: '16px' }}>
+        <label style={labelStyle}>Nome Completo</label>
+        <div style={{ position: 'relative' }}>
+          <UserCircle size={18} color="#9ca3af" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
+          <input required value={formData.name} onChange={e => setFormData(d => ({ ...d, name: e.target.value }))} placeholder="Ex: Ana Joaquim" style={{ ...fieldStyle, paddingLeft: '40px' }} />
+        </div>
+      </div>
+      <div style={{ marginBottom: '16px' }}>
+        <label style={labelStyle}>Email de Acesso</label>
+        <div style={{ position: 'relative' }}>
+          <Mail size={18} color="#9ca3af" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
+          <input required type="email" value={formData.email} onChange={e => setFormData(d => ({ ...d, email: e.target.value }))} placeholder="Ex: ana@esn.edu.mz" style={{ ...fieldStyle, paddingLeft: '40px' }} />
+        </div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '24px' }}>
+        <div>
+          <label style={labelStyle}>Nível de Acesso</label>
+          <select value={formData.role} onChange={e => setFormData(d => ({ ...d, role: e.target.value }))} style={fieldStyle}>
+            {Object.entries(roleConfig).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          </select>
+        </div>
+        <div>
+          <label style={labelStyle}>Palavra-passe</label>
+          <div style={{ position: 'relative' }}>
+            <Lock size={18} color="#9ca3af" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
+            <input required type="password" value={formData.password} onChange={e => setFormData(d => ({ ...d, password: e.target.value }))} placeholder="••••••••" style={{ ...fieldStyle, paddingLeft: '40px' }} />
+          </div>
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: '12px' }}>
+        <button type="button" onClick={onCancel} style={{ flex: 1, padding: '12px', borderRadius: '10px', border: '1px solid #e5e7eb', background: '#fff', fontWeight: 700, cursor: 'pointer' }}>Cancelar</button>
+        <button disabled={createMutation.isPending} type="submit" style={{ flex: 1, padding: '12px', borderRadius: '10px', background: '#15803d', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
+          {createMutation.isPending ? <Loader2 size={18} className="animate-spin" /> : 'Criar Conta'}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+const fieldStyle = { width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #e5e7eb', background: '#f9fafb', fontSize: '14px', outline: 'none', boxSizing: 'border-box' as const }
+const labelStyle = { display: 'block', fontSize: '11px', fontWeight: 800, color: '#374151', marginBottom: '8px', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }
+const actionBtnStyle = { background: '#fff', border: '1px solid #e5e7eb', borderRadius: '8px', width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#374151', cursor: 'pointer', transition: 'all 0.2s' } as const
+const modalOverlayStyle = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '16px' } as const
+const modalContentStyle = { background: '#fff', borderRadius: '24px', width: '100%', maxWidth: '500px', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)' } as const

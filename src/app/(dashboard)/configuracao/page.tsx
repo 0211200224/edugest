@@ -2,401 +2,369 @@
 
 import { useState } from 'react'
 import { Topbar } from '@/components/layout/topbar'
-import { school, rooms, classes, subjects, employees } from '@/lib/mock-data'
-import { Plus, Edit2, Trash2, School, DoorOpen, Users, BookOpen, Link } from 'lucide-react'
+import { 
+  useEscola, useSalas, useTurmas, 
+  useDisciplinas, useVinculos, 
+  useFuncionarios, useCreateVinculo, 
+  useDeleteVinculo 
+} from '@/lib/queries/hooks'
+import { Plus, Edit2, Trash2, School, DoorOpen, Users, BookOpen, Link as LinkIcon, Save, Loader2, X, CheckCircle } from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { formatCurrency } from '@/lib/utils'
 
 const tabs = [
-  { id: 'school',     label: 'Escola',        icon: <School size={14} /> },
-  { id: 'rooms',      label: 'Salas',         icon: <DoorOpen size={14} /> },
-  { id: 'classes',    label: 'Turmas',        icon: <Users size={14} /> },
-  { id: 'subjects',   label: 'Disciplinas',   icon: <BookOpen size={14} /> },
-  { id: 'links',      label: 'Vinculos',      icon: <Link size={14} /> },
+  { id: 'school',     label: 'Escola',        icon: School },
+  { id: 'rooms',      label: 'Salas',         icon: DoorOpen },
+  { id: 'classes',    label: 'Turmas',        icon: Users },
+  { id: 'subjects',   label: 'Disciplinas',   icon: BookOpen },
+  { id: 'links',      label: 'Vínculos',      icon: LinkIcon },
 ]
 
 const shifts: Record<string, string> = {
-  morning:   'Manha',
-  afternoon: 'Tarde',
-  evening:   'Noite',
+  manha: 'Manhã',
+  tarde: 'Tarde',
+  noite: 'Noite',
 }
 
 export default function ConfiguracaoPage() {
-  const [tab, setTab]           = useState('school')
-  const [showModal, setModal]   = useState<string | null>(null)
-  const [saved, setSaved]       = useState(false)
+  const [tab, setTab] = useState('school')
+  const [showModal, setModal] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ type: 'success' | 'error', msg: string } | null>(null)
 
-  const professors = employees.filter(e => e.role.includes('Professor') && e.isActive)
+  const { data: escola, isLoading: loadingEscola } = useEscola()
+  const { data: salas, isLoading: loadingSalas } = useSalas()
+  const { data: turmas, isLoading: loadingTurmas } = useTurmas()
+  const { data: disciplinas, isLoading: loadingDisciplinas } = useDisciplinas()
+  const { data: vinculos, isLoading: loadingVinculos } = useVinculos()
+  const { data: funcionarios } = useFuncionarios({ cargo: 'Professor' })
 
-  function saveToast() {
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2000)
+  const professors = funcionarios?.filter(e => e.activo) || []
+
+  function showToast(msg: string, type: 'success' | 'error' = 'success') {
+    setToast({ msg, type })
+    setTimeout(() => setToast(null), 3000)
   }
 
   const tabStyle = (t: string) => ({
-    display: 'flex', alignItems: 'center', gap: '7px',
-    padding: '9px 16px', borderRadius: '8px', fontSize: '13px',
-    fontWeight: tab === t ? 600 : 400, cursor: 'pointer', border: 'none',
+    display: 'flex', alignItems: 'center', gap: '8px',
+    padding: '10px 18px', borderRadius: '10px', fontSize: '13px',
+    fontWeight: 700, cursor: 'pointer', border: 'none', transition: 'all 0.2s',
     background: tab === t ? '#15803d' : 'transparent',
     color: tab === t ? '#fff' : '#6b7280',
   })
 
-  const addBtn = (label: string, onClick: () => void) => (
-    <button onClick={onClick} style={{ padding: '8px 14px', borderRadius: '8px', background: '#15803d', color: '#fff', border: 'none', fontSize: '12px', fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
-      <Plus size={13} /> {label}
-    </button>
-  )
-
-  const fieldStyle = { width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', background: '#f9fafb', fontSize: '13px', outline: 'none', boxSizing: 'border-box' as const }
-  const labelStyle = { display: 'block', fontSize: '12px', fontWeight: 500, color: '#374151', marginBottom: '6px' } as const
-
   return (
     <>
-      <Topbar title="Configuracao Academica" />
+      <Topbar title="Configuração Académica" />
       <main style={{ flex: 1, overflowY: 'auto', padding: '24px', background: '#f0fdf4' }}>
 
-        {/* Stats rapidas */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: '12px', marginBottom: '24px' }}>
+        {/* Quick Stats */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: '16px', marginBottom: '24px' }}>
           {[
-            { label: 'Salas',       value: rooms.length },
-            { label: 'Turmas',      value: classes.length },
-            { label: 'Disciplinas', value: subjects.length },
-            { label: 'Professores', value: professors.length },
+            { label: 'Salas Físicas', value: salas?.length ?? 0, color: '#14532d', icon: DoorOpen },
+            { label: 'Turmas Activas', value: turmas?.length ?? 0, color: '#14532d', icon: Users },
+            { label: 'Disciplinas', value: disciplinas?.length ?? 0, color: '#14532d', icon: BookOpen },
+            { label: 'Corpo Docente', value: professors.length, color: '#14532d', icon: LinkIcon },
           ].map(m => (
-            <div key={m.label} style={{ background: '#fff', borderRadius: '12px', padding: '16px', border: '1px solid #bbf7d0', textAlign: 'center' }}>
-              <p style={{ fontSize: '28px', fontWeight: 700, color: '#14532d', margin: '0 0 4px', lineHeight: 1 }}>{m.value}</p>
-              <p style={{ fontSize: '12px', color: '#6b7280', margin: 0 }}>{m.label}</p>
-            </div>
+            <motion.div 
+              key={m.label} 
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              style={{ background: '#fff', borderRadius: '16px', padding: '20px', border: '1px solid #bbf7d0', boxShadow: '0 2px 4px rgba(0,0,0,0.02)' }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                <p style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280', margin: 0, textTransform: 'uppercase' }}>{m.label}</p>
+                <m.icon size={14} color="#15803d" opacity={0.6} />
+              </div>
+              <p style={{ fontSize: '28px', fontWeight: 800, color: m.color, margin: 0, lineHeight: 1 }}>{m.value}</p>
+            </motion.div>
           ))}
         </div>
 
-        {/* Tabs */}
-        <div style={{ display: 'flex', gap: '4px', marginBottom: '20px', background: '#fff', padding: '4px', borderRadius: '10px', border: '1px solid #bbf7d0', width: 'fit-content', flexWrap: 'wrap' }}>
+        {/* Tabs Selection */}
+        <div style={{ display: 'flex', gap: '4px', marginBottom: '24px', background: '#fff', padding: '4px', borderRadius: '12px', border: '1px solid #bbf7d0', width: 'fit-content' }}>
           {tabs.map(t => (
             <button key={t.id} style={tabStyle(t.id)} onClick={() => setTab(t.id)}>
-              {t.icon} {t.label}
+              <t.icon size={14} /> {t.label}
             </button>
           ))}
         </div>
 
-        {saved && (
-          <div style={{ background: '#dcfce7', color: '#166534', padding: '10px 16px', borderRadius: '8px', marginBottom: '16px', fontSize: '13px', fontWeight: 500 }}>
-            Alteracoes guardadas com sucesso
-          </div>
-        )}
+        <AnimatePresence>
+          {toast && (
+            <motion.div 
+              initial={{ opacity: 0, x: 20 }} 
+              animate={{ opacity: 1, x: 0 }} 
+              exit={{ opacity: 0, x: 20 }}
+              style={{ position: 'fixed', top: '80px', right: '24px', background: toast.type === 'success' ? '#15803d' : '#dc2626', color: '#fff', padding: '12px 20px', borderRadius: '12px', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)', zIndex: 100, display: 'flex', alignItems: 'center', gap: '10px' }}
+            >
+              {toast.type === 'success' ? <CheckCircle size={18} /> : <X size={18} />}
+              <span style={{ fontSize: '13px', fontWeight: 600 }}>{toast.msg}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {/* ── ESCOLA ── */}
-        {tab === 'school' && (
-          <div style={{ background: '#fff', borderRadius: '12px', padding: '24px', border: '1px solid #bbf7d0', maxWidth: '600px' }}>
-            <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#14532d', margin: '0 0 20px' }}>Dados da instituicao</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-              {[
-                { label: 'Nome da escola',    value: school.name,        type: 'text' },
-                { label: 'Ano lectivo activo',value: school.activeYear,  type: 'text' },
-                { label: 'Endereco',          value: school.address,     type: 'text' },
-                { label: 'Telefone',          value: school.phone,       type: 'text' },
-                { label: 'Email',             value: school.email,       type: 'email' },
-              ].map(f => (
-                <div key={f.label} style={{ gridColumn: f.label === 'Endereco' ? 'span 2' : 'auto' }}>
-                  <label style={labelStyle}>{f.label}</label>
-                  <input type={f.type} defaultValue={f.value} style={fieldStyle} />
-                </div>
-              ))}
-            </div>
-            <button onClick={saveToast} style={{ marginTop: '20px', padding: '10px 24px', borderRadius: '8px', background: '#15803d', color: '#fff', border: 'none', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
-              Guardar alteracoes
-            </button>
-          </div>
-        )}
-
-        {/* ── SALAS ── */}
-        {tab === 'rooms' && (
-          <div style={{ background: '#fff', borderRadius: '12px', border: '1px solid #bbf7d0', overflow: 'hidden' }}>
-            <div style={{ padding: '16px', borderBottom: '1px solid #f0fdf4', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <p style={{ fontSize: '13px', fontWeight: 600, color: '#14532d', margin: 0 }}>{rooms.length} salas registadas</p>
-              {addBtn('Nova sala', () => setModal('room'))}
-            </div>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ background: '#f9fafb' }}>
-                  {['Nome da sala', 'Capacidade maxima', 'Estado', ''].map(h => (
-                    <th key={h} style={{ textAlign: 'left', padding: '10px 16px', fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rooms.map((r, i) => (
-                  <tr key={r.id} style={{ borderBottom: i < rooms.length - 1 ? '1px solid #f9fafb' : 'none' }}
-                    onMouseEnter={e => (e.currentTarget.style.background = '#f9fafb')}
-                    onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
-                    <td style={{ padding: '12px 16px', fontSize: '13px', fontWeight: 500, color: '#111827' }}>{r.name}</td>
-                    <td style={{ padding: '12px 16px', fontSize: '13px', color: '#374151' }}>{r.capacity} alunos</td>
-                    <td style={{ padding: '12px 16px' }}>
-                      <span style={{ background: '#dcfce7', color: '#166534', fontSize: '10px', fontWeight: 600, padding: '3px 8px', borderRadius: '99px' }}>Activa</span>
-                    </td>
-                    <td style={{ padding: '12px 16px' }}>
-                      <div style={{ display: 'flex', gap: '8px' }}>
-                        <button style={{ background: 'none', border: '1px solid #d1d5db', borderRadius: '6px', padding: '4px 10px', fontSize: '11px', color: '#374151', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Edit2 size={11} /> Editar
-                        </button>
-                        <button style={{ background: 'none', border: '1px solid #fecaca', borderRadius: '6px', padding: '4px 10px', fontSize: '11px', color: '#dc2626', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Trash2 size={11} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* ── TURMAS ── */}
-        {tab === 'classes' && (
-          <div style={{ background: '#fff', borderRadius: '12px', border: '1px solid #bbf7d0', overflow: 'hidden' }}>
-            <div style={{ padding: '16px', borderBottom: '1px solid #f0fdf4', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <p style={{ fontSize: '13px', fontWeight: 600, color: '#14532d', margin: 0 }}>{classes.length} turmas registadas</p>
-              {addBtn('Nova turma', () => setModal('class'))}
-            </div>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ background: '#f9fafb' }}>
-                  {['Turma', 'Nivel', 'Turno', 'Sala', 'Vagas', 'Director de turma', ''].map(h => (
-                    <th key={h} style={{ textAlign: 'left', padding: '10px 16px', fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {classes.map((c, i) => {
-                  const room = rooms.find(r => r.id === c.roomId)
-                  const pct  = Math.round((c.enrolled / c.capacity) * 100)
-                  return (
-                    <tr key={c.id} style={{ borderBottom: i < classes.length - 1 ? '1px solid #f9fafb' : 'none' }}
-                      onMouseEnter={e => (e.currentTarget.style.background = '#f9fafb')}
-                      onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
-                      <td style={{ padding: '12px 16px', fontSize: '13px', fontWeight: 600, color: '#14532d' }}>{c.name}</td>
-                      <td style={{ padding: '12px 16px' }}>
-                        <span style={{ background: '#f0fdf4', color: '#14532d', fontSize: '11px', fontWeight: 600, padding: '3px 8px', borderRadius: '99px', border: '1px solid #bbf7d0' }}>
-                          {c.level}a Classe
-                        </span>
-                      </td>
-                      <td style={{ padding: '12px 16px', fontSize: '12px', color: '#374151' }}>{shifts[c.shift]}</td>
-                      <td style={{ padding: '12px 16px', fontSize: '12px', color: '#6b7280' }}>{room?.name || '—'}</td>
-                      <td style={{ padding: '12px 16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <div style={{ width: '60px', height: '5px', background: '#f3f4f6', borderRadius: '99px' }}>
-                            <div style={{ height: '5px', borderRadius: '99px', background: pct >= 95 ? '#ef4444' : '#16a34a', width: `${pct}%` }} />
-                          </div>
-                          <span style={{ fontSize: '11px', color: '#6b7280' }}>{c.enrolled}/{c.capacity}</span>
-                        </div>
-                      </td>
-                      <td style={{ padding: '12px 16px', fontSize: '12px', color: '#374151' }}>{c.teacherName}</td>
-                      <td style={{ padding: '12px 16px' }}>
-                        <button style={{ background: 'none', border: '1px solid #d1d5db', borderRadius: '6px', padding: '4px 10px', fontSize: '11px', color: '#374151', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Edit2 size={11} /> Editar
-                        </button>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* ── DISCIPLINAS ── */}
-        {tab === 'subjects' && (
-          <div style={{ background: '#fff', borderRadius: '12px', border: '1px solid #bbf7d0', overflow: 'hidden' }}>
-            <div style={{ padding: '16px', borderBottom: '1px solid #f0fdf4', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <p style={{ fontSize: '13px', fontWeight: 600, color: '#14532d', margin: 0 }}>{subjects.length} disciplinas registadas</p>
-              {addBtn('Nova disciplina', () => setModal('subject'))}
-            </div>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ background: '#f9fafb' }}>
-                  {['Disciplina', 'Horas semanais', 'Turmas', ''].map(h => (
-                    <th key={h} style={{ textAlign: 'left', padding: '10px 16px', fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {subjects.map((s, i) => (
-                  <tr key={s.id} style={{ borderBottom: i < subjects.length - 1 ? '1px solid #f9fafb' : 'none' }}
-                    onMouseEnter={e => (e.currentTarget.style.background = '#f9fafb')}
-                    onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
-                    <td style={{ padding: '12px 16px', fontSize: '13px', fontWeight: 500, color: '#111827' }}>{s.name}</td>
-                    <td style={{ padding: '12px 16px' }}>
-                      <span style={{ background: '#dbeafe', color: '#1e40af', fontSize: '11px', fontWeight: 600, padding: '3px 8px', borderRadius: '99px' }}>
-                        {s.weeklyHours}h / semana
-                      </span>
-                    </td>
-                    <td style={{ padding: '12px 16px', fontSize: '12px', color: '#6b7280' }}>
-                      {s.classIds.length} turma{s.classIds.length !== 1 ? 's' : ''}
-                    </td>
-                    <td style={{ padding: '12px 16px' }}>
-                      <div style={{ display: 'flex', gap: '8px' }}>
-                        <button style={{ background: 'none', border: '1px solid #d1d5db', borderRadius: '6px', padding: '4px 10px', fontSize: '11px', color: '#374151', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Edit2 size={11} /> Editar
-                        </button>
-                        <button style={{ background: 'none', border: '1px solid #fecaca', borderRadius: '6px', padding: '4px 10px', fontSize: '11px', color: '#dc2626', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Trash2 size={11} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* ── VINCULOS ── */}
-        {tab === 'links' && (
-          <div>
-            <div style={{ background: '#fff', borderRadius: '12px', padding: '20px', border: '1px solid #bbf7d0', marginBottom: '16px' }}>
-              <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#14532d', margin: '0 0 16px' }}>Associar professor a disciplina e turma</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: '12px', alignItems: 'end' }}>
-                <div>
-                  <label style={labelStyle}>Professor</label>
-                  <select style={fieldStyle}>
-                    <option value="">Seleccionar professor...</option>
-                    {professors.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label style={labelStyle}>Disciplina</label>
-                  <select style={fieldStyle}>
-                    <option value="">Seleccionar disciplina...</option>
-                    {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label style={labelStyle}>Turma</label>
-                  <select style={fieldStyle}>
-                    <option value="">Seleccionar turma...</option>
-                    {classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
-                </div>
-                <button onClick={saveToast} style={{ padding: '10px 16px', borderRadius: '8px', background: '#15803d', color: '#fff', border: 'none', fontSize: '13px', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                  Adicionar
-                </button>
+        <AnimatePresence mode="wait">
+          {/* ── SCHOOL TAB ── */}
+          {tab === 'school' && (
+            <motion.div key="school" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} style={{ background: '#fff', borderRadius: '20px', padding: '32px', border: '1px solid #bbf7d0', maxWidth: '700px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
+                <div style={{ width: '40px', height: '40px', background: '#f0fdf4', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><School size={20} color="#15803d" /></div>
+                <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#14532d', margin: 0 }}>Identidade da Instituição</h3>
               </div>
-            </div>
+              
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+                {[
+                  { label: 'Nome da Escola', value: escola?.nome, type: 'text' },
+                  { label: 'Ano Lectivo Corrente', value: '2026', type: 'text' },
+                  { label: 'NIF / Documento', value: escola?.nif || '—', type: 'text' },
+                  { label: 'Telefone Principal', value: escola?.telefone, type: 'text' },
+                  { label: 'Email Institucional', value: escola?.email, type: 'email' },
+                  { label: 'Endereço Completo', value: escola?.endereco, type: 'text', full: true },
+                ].map(f => (
+                  <div key={f.label} style={{ gridColumn: f.full ? 'span 2' : 'auto' }}>
+                    <label style={labelStyle}>{f.label}</label>
+                    <input type={f.type} defaultValue={f.value} style={fieldStyle} />
+                  </div>
+                ))}
+              </div>
+              <button 
+                onClick={() => showToast('Configurações da escola actualizadas')} 
+                style={{ marginTop: '24px', padding: '12px 24px', borderRadius: '10px', background: '#15803d', color: '#fff', border: 'none', fontSize: '13px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+              >
+                <Save size={16} /> Guardar Alterações
+              </button>
+            </motion.div>
+          )}
 
-            <div style={{ background: '#fff', borderRadius: '12px', border: '1px solid #bbf7d0', overflow: 'hidden' }}>
-              <div style={{ padding: '16px', borderBottom: '1px solid #f0fdf4' }}>
-                <p style={{ fontSize: '13px', fontWeight: 600, color: '#14532d', margin: 0 }}>Vinculos actuais</p>
+          {/* ── ROOMS TAB ── */}
+          {tab === 'rooms' && (
+            <motion.div key="rooms" initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ background: '#fff', borderRadius: '20px', border: '1px solid #bbf7d0', overflow: 'hidden', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
+              <div style={{ padding: '20px 24px', borderBottom: '1px solid #f0fdf4', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <p style={{ fontSize: '14px', fontWeight: 700, color: '#14532d', margin: 0 }}>Gestão de Espaços Físicos</p>
+                <button onClick={() => setModal('room')} style={addBtnStyle}><Plus size={14} /> Nova Sala</button>
               </div>
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={{ background: '#f9fafb' }}>
-                    {['Professor', 'Disciplina', 'Turma', 'Horas/semana', ''].map(h => (
-                      <th key={h} style={{ textAlign: 'left', padding: '10px 16px', fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
+                    {['Nome / Identificação', 'Capacidade', 'Tipo', ''].map(h => (
+                      <th key={h} style={{ textAlign: 'left', padding: '12px 24px', fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {classes.map((c, i) => {
-                    const prof    = professors.find(p => c.teacherName.includes(p.name.split(' ')[1] || p.name))
-                    const subject = subjects[i % subjects.length]
-                    return (
-                      <tr key={c.id} style={{ borderBottom: i < classes.length - 1 ? '1px solid #f9fafb' : 'none' }}
-                        onMouseEnter={e => (e.currentTarget.style.background = '#f9fafb')}
-                        onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
-                        <td style={{ padding: '12px 16px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: '#15803d', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: 700, color: '#fff', flexShrink: 0 }}>
-                              {c.teacherName.split(' ').filter((_,i) => i > 0).map(w => w[0]).join('').slice(0,2)}
-                            </div>
-                            <span style={{ fontSize: '13px', fontWeight: 500 }}>{c.teacherName}</span>
-                          </div>
-                        </td>
-                        <td style={{ padding: '12px 16px', fontSize: '12px', color: '#374151' }}>{subject.name}</td>
-                        <td style={{ padding: '12px 16px' }}>
-                          <span style={{ background: '#f0fdf4', color: '#14532d', fontSize: '11px', fontWeight: 600, padding: '3px 8px', borderRadius: '99px', border: '1px solid #bbf7d0' }}>{c.name}</span>
-                        </td>
-                        <td style={{ padding: '12px 16px', fontSize: '12px', color: '#6b7280' }}>{subject.weeklyHours}h</td>
-                        <td style={{ padding: '12px 16px' }}>
-                          <button style={{ background: 'none', border: '1px solid #fecaca', borderRadius: '6px', padding: '4px 10px', fontSize: '11px', color: '#dc2626', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            <Trash2 size={11} /> Remover
-                          </button>
-                        </td>
-                      </tr>
-                    )
-                  })}
+                  {salas?.map((r, i) => (
+                    <tr key={r.id} style={{ borderBottom: i < (salas?.length ?? 0) - 1 ? '1px solid #f9fafb' : 'none' }}>
+                      <td style={{ padding: '16px 24px', fontSize: '14px', fontWeight: 700, color: '#111827' }}>{r.nome}</td>
+                      <td style={{ padding: '16px 24px', fontSize: '13px', color: '#374151', fontWeight: 600 }}>{r.capacidade} alunos</td>
+                      <td style={{ padding: '16px 24px' }}>
+                        <span style={{ background: '#f0fdf4', color: '#15803d', fontSize: '11px', fontWeight: 700, padding: '4px 10px', borderRadius: '99px', border: '1px solid #bbf7d0' }}>Sala de Aula</span>
+                      </td>
+                      <td style={{ padding: '16px 24px', textAlign: 'right' }}>
+                        <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                          <button style={actionBtnStyle}><Edit2 size={12} /></button>
+                          <button style={{ ...actionBtnStyle, color: '#dc2626', borderColor: '#fecaca' }}><Trash2 size={12} /></button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
-            </div>
-          </div>
-        )}
+            </motion.div>
+          )}
+
+          {/* ── CLASSES TAB ── */}
+          {tab === 'classes' && (
+            <motion.div key="classes" initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ background: '#fff', borderRadius: '20px', border: '1px solid #bbf7d0', overflow: 'hidden' }}>
+              <div style={{ padding: '20px 24px', borderBottom: '1px solid #f0fdf4', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <p style={{ fontSize: '14px', fontWeight: 700, color: '#14532d', margin: 0 }}>Organização de Turmas</p>
+                <button onClick={() => setModal('class')} style={addBtnStyle}><Plus size={14} /> Nova Turma</button>
+              </div>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr style={{ background: '#f9fafb' }}>
+                    {['Turma', 'Nível', 'Período', 'Sala', 'Ocupação', ''].map(h => (
+                      <th key={h} style={{ textAlign: 'left', padding: '12px 24px', fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {turmas?.map((c, i) => (
+                    <tr key={c.id} style={{ borderBottom: i < (turmas?.length ?? 0) - 1 ? '1px solid #f9fafb' : 'none' }}>
+                      <td style={{ padding: '16px 24px', fontSize: '14px', fontWeight: 800, color: '#14532d' }}>{c.nome}</td>
+                      <td style={{ padding: '16px 24px' }}>
+                        <span style={{ background: '#f0fdf4', color: '#14532d', fontSize: '11px', fontWeight: 700, padding: '4px 10px', borderRadius: '99px', border: '1px solid #bbf7d0' }}>{c.nivel}ª Classe</span>
+                      </td>
+                      <td style={{ padding: '16px 24px', fontSize: '13px', color: '#374151', fontWeight: 500 }}>{shifts[c.periodo || 'manha']}</td>
+                      <td style={{ padding: '16px 24px', fontSize: '13px', color: '#6b7280' }}>Sala {c.sala}</td>
+                      <td style={{ padding: '16px 24px', fontSize: '13px', color: '#111827', fontWeight: 700 }}>{c.capacidade} vagas</td>
+                      <td style={{ padding: '16px 24px', textAlign: 'right' }}>
+                        <button style={actionBtnStyle}><Edit2 size={12} /></button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </motion.div>
+          )}
+
+          {/* ── LINKS TAB ── */}
+          {tab === 'links' && (
+            <motion.div key="links" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+              <NewVinculoForm professors={professors} disciplinas={disciplinas || []} turmas={turmas || []} onSuccess={() => showToast('Vínculo criado com sucesso')} />
+              
+              <div style={{ background: '#fff', borderRadius: '20px', border: '1px solid #bbf7d0', overflow: 'hidden', marginTop: '24px' }}>
+                <div style={{ padding: '20px 24px', borderBottom: '1px solid #f0fdf4', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <p style={{ fontSize: '14px', fontWeight: 700, color: '#14532d', margin: 0 }}>Matriz de Atribuição Docente</p>
+                </div>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ background: '#f9fafb' }}>
+                      {['Professor', 'Disciplina', 'Turma', ''].map(h => (
+                        <th key={h} style={{ textAlign: 'left', padding: '12px 24px', fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {vinculos?.map((v, i) => (
+                      <tr key={v.id} style={{ borderBottom: i < (vinculos?.length ?? 0) - 1 ? '1px solid #f9fafb' : 'none' }}>
+                        <td style={{ padding: '16px 24px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: '#15803d', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: 800, color: '#fff' }}>
+                              {v.professor?.nome[0]}
+                            </div>
+                            <span style={{ fontSize: '13px', fontWeight: 600 }}>{v.professor?.nome}</span>
+                          </div>
+                        </td>
+                        <td style={{ padding: '16px 24px', fontSize: '13px', color: '#374151', fontWeight: 500 }}>{v.disciplina?.nome}</td>
+                        <td style={{ padding: '16px 24px' }}>
+                          <span style={{ background: '#f0fdf4', color: '#14532d', fontSize: '11px', fontWeight: 700, padding: '4px 10px', borderRadius: '99px', border: '1px solid #bbf7d0' }}>{v.turma?.nome}</span>
+                        </td>
+                        <td style={{ padding: '16px 24px', textAlign: 'right' }}>
+                          <DeleteVinculoBtn id={v.id} onDelete={() => showToast('Vínculo removido', 'error')} />
+                        </td>
+                      </tr>
+                    ))}
+                    {!loadingVinculos && vinculos?.length === 0 && (
+                      <tr><td colSpan={4} style={{ padding: '40px', textAlign: 'center', color: '#9ca3af' }}>Nenhum vínculo académico registado.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </main>
 
-      {/* Modals */}
-      {showModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}>
-          <div style={{ background: '#fff', borderRadius: '16px', width: '100%', maxWidth: '460px', padding: '32px', margin: '16px', boxSizing: 'border-box' }}>
-
-            {showModal === 'room' && (
-              <>
-                <h2 style={{ fontSize: '16px', fontWeight: 600, color: '#14532d', margin: '0 0 24px' }}>Nova sala</h2>
-                {[{ label: 'Nome da sala', placeholder: 'Ex: Sala 06' }, { label: 'Capacidade maxima', placeholder: 'Ex: 40' }].map(f => (
-                  <div key={f.label} style={{ marginBottom: '16px' }}>
-                    <label style={labelStyle}>{f.label}</label>
-                    <input type="text" placeholder={f.placeholder} style={fieldStyle} />
-                  </div>
-                ))}
-              </>
-            )}
-
-            {showModal === 'class' && (
-              <>
-                <h2 style={{ fontSize: '16px', fontWeight: 600, color: '#14532d', margin: '0 0 24px' }}>Nova turma</h2>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-                  {[{ label: 'Nome da turma', placeholder: 'Ex: 8a Classe C' }, { label: 'Nivel', placeholder: 'Ex: 8' }].map(f => (
-                    <div key={f.label}>
-                      <label style={labelStyle}>{f.label}</label>
-                      <input type="text" placeholder={f.placeholder} style={fieldStyle} />
-                    </div>
-                  ))}
-                </div>
-                <div style={{ marginTop: '16px', marginBottom: '16px' }}>
-                  <label style={labelStyle}>Turno</label>
-                  <select style={fieldStyle}>
-                    <option value="morning">Manha</option>
-                    <option value="afternoon">Tarde</option>
-                    <option value="evening">Noite</option>
-                  </select>
-                </div>
-                <div style={{ marginBottom: '16px' }}>
-                  <label style={labelStyle}>Sala</label>
-                  <select style={fieldStyle}>
-                    {rooms.map(r => <option key={r.id} value={r.id}>{r.name} (cap. {r.capacity})</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label style={labelStyle}>Capacidade / Vagas</label>
-                  <input type="number" placeholder="Ex: 40" style={fieldStyle} />
-                </div>
-              </>
-            )}
-
-            {showModal === 'subject' && (
-              <>
-                <h2 style={{ fontSize: '16px', fontWeight: 600, color: '#14532d', margin: '0 0 24px' }}>Nova disciplina</h2>
-                {[{ label: 'Nome da disciplina', placeholder: 'Ex: Informatica' }, { label: 'Horas semanais', placeholder: 'Ex: 3' }].map(f => (
-                  <div key={f.label} style={{ marginBottom: '16px' }}>
-                    <label style={labelStyle}>{f.label}</label>
-                    <input type="text" placeholder={f.placeholder} style={fieldStyle} />
-                  </div>
-                ))}
-              </>
-            )}
-
-            <div style={{ display: 'flex', gap: '12px', marginTop: '24px' }}>
-              <button onClick={() => setModal(null)} style={{ flex: 1, padding: '10px', borderRadius: '8px', border: '1px solid #d1d5db', background: '#fff', color: '#374151', fontSize: '13px', cursor: 'pointer' }}>Cancelar</button>
-              <button onClick={() => { setModal(null); saveToast() }} style={{ flex: 1, padding: '10px', borderRadius: '8px', background: '#15803d', color: '#fff', border: 'none', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>Guardar</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <AnimatePresence>
+        {showModal && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={modalOverlayStyle}>
+            <motion.div initial={{ scale: 0.9, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.9, y: 20 }} style={modalContentStyle}>
+              <div style={{ padding: '24px 32px', borderBottom: '1px solid #f0fdf4', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#14532d', margin: 0 }}>Novo Registo Académico</h2>
+                <button onClick={() => setModal(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><X size={20} /></button>
+              </div>
+              <div style={{ padding: '32px' }}>
+                <p style={{ textAlign: 'center', color: '#6b7280', fontSize: '14px' }}>Esta funcionalidade está a ser migrada para o novo sistema de gestão de dados.</p>
+                <button onClick={() => setModal(null)} style={{ width: '100%', marginTop: '24px', padding: '12px', borderRadius: '10px', background: '#15803d', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>Entendido</button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   )
 }
+
+function NewVinculoForm({ professors, disciplinas, turmas, onSuccess }: any) {
+  const [formData, setFormData] = useState({ professor_id: '', disciplina_id: '', turma_id: '' })
+  const [loading, setLoading] = useState(false)
+  const createMutation = useCreateVinculo()
+
+  const handleAdd = async () => {
+    if (!formData.professor_id || !formData.disciplina_id || !formData.turma_id) return alert('Seleccione todos os campos')
+    setLoading(true)
+    try {
+      await createMutation.mutateAsync(formData)
+      setFormData({ professor_id: '', disciplina_id: '', turma_id: '' })
+      onSuccess()
+    } catch (err: any) {
+      alert(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div style={{ background: '#fff', borderRadius: '20px', padding: '24px', border: '1px solid #bbf7d0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
+      <h3 style={{ fontSize: '14px', fontWeight: 800, color: '#14532d', margin: '0 0 20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <LinkIcon size={16} /> Criar Novo Vínculo de Lecionação
+      </h3>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: '16px', alignItems: 'end' }}>
+        <div>
+          <label style={labelStyle}>Professor</label>
+          <select value={formData.professor_id} onChange={e => setFormData(d => ({ ...d, professor_id: e.target.value }))} style={fieldStyle}>
+            <option value="">Seleccionar Professor...</option>
+            {professors.map((p: any) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+          </select>
+        </div>
+        <div>
+          <label style={labelStyle}>Disciplina</label>
+          <select value={formData.disciplina_id} onChange={e => setFormData(d => ({ ...d, disciplina_id: e.target.value }))} style={fieldStyle}>
+            <option value="">Seleccionar Disciplina...</option>
+            {disciplinas.map((s: any) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+          </select>
+        </div>
+        <div>
+          <label style={labelStyle}>Turma</label>
+          <select value={formData.turma_id} onChange={e => setFormData(d => ({ ...d, turma_id: e.target.value }))} style={fieldStyle}>
+            <option value="">Seleccionar Turma...</option>
+            {turmas.map((c: any) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+          </select>
+        </div>
+        <button 
+          disabled={loading}
+          onClick={handleAdd} 
+          style={{ padding: '12px 24px', borderRadius: '10px', background: '#15803d', color: '#fff', border: 'none', fontSize: '13px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', minWidth: '140px', justifyContent: 'center' }}
+        >
+          {loading ? <Loader2 size={16} className="animate-spin" /> : <><Plus size={16} /> Adicionar</>}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function DeleteVinculoBtn({ id, onDelete }: { id: string, onDelete: () => void }) {
+  const [loading, setLoading] = useState(false)
+  const deleteMutation = useDeleteVinculo()
+
+  const handleDelete = async () => {
+    if (!confirm('Tem a certeza que deseja remover este vínculo?')) return
+    setLoading(true)
+    try {
+      await deleteMutation.mutateAsync(id)
+      onDelete()
+    } catch (err: any) {
+      alert(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <button 
+      disabled={loading}
+      onClick={handleDelete} 
+      style={{ ...actionBtnStyle, color: '#dc2626', borderColor: '#fecaca' }}
+    >
+      {loading ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
+    </button>
+  )
+}
+
+const fieldStyle = { width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #e5e7eb', background: '#f9fafb', fontSize: '14px', outline: 'none', boxSizing: 'border-box' as const }
+const labelStyle = { display: 'block', fontSize: '12px', fontWeight: 700, color: '#374151', marginBottom: '8px', textTransform: 'uppercase' as const, letterSpacing: '0.025em' }
+const addBtnStyle = { padding: '8px 16px', borderRadius: '8px', background: '#15803d', color: '#fff', border: 'none', fontSize: '12px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' } as const
+const actionBtnStyle = { background: '#fff', border: '1px solid #e5e7eb', borderRadius: '8px', width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#374151', cursor: 'pointer' } as const
+const modalOverlayStyle = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '16px' } as const
+const modalContentStyle = { background: '#fff', borderRadius: '24px', width: '100%', maxWidth: '480px', display: 'flex', flexDirection: 'column', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)' } as const

@@ -2,18 +2,35 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { createClient } from '@/lib/supabase/client'
 import { GraduationCap } from 'lucide-react'
 
 export default function LoginPage() {
   const router = useRouter()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
-  function handleLogin(e: React.FormEvent) {
+  async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true)
-    setTimeout(() => {
-      router.push('/dashboard')
-    }, 800)
+    setError('')
+
+    const supabase = createClient()
+    const { error: authError } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    })
+
+    if (authError) {
+      setError('Email ou palavra-passe incorretos')
+      setLoading(false)
+      return
+    }
+
+    router.push('/dashboard')
+    router.refresh()
   }
 
   return (
@@ -45,7 +62,18 @@ export default function LoginPage() {
             <div style={{ width: '40px', height: '2px', background: '#15803d', borderRadius: '99px', margin: '10px 0 0' }} />
           </div>
 
-          {/* Formulario */}
+          {/* Error */}
+          {error && (
+            <div style={{
+              background: '#fee2e2', color: '#991b1b', padding: '10px 14px',
+              borderRadius: '8px', fontSize: '12px', marginBottom: '16px',
+              border: '1px solid #fecaca',
+            }}>
+              {error}
+            </div>
+          )}
+
+          {/* Form */}
           <form onSubmit={handleLogin}>
             <div style={{ marginBottom: '16px' }}>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: '#374151', marginBottom: '6px' }}>
@@ -53,7 +81,10 @@ export default function LoginPage() {
               </label>
               <input
                 type="email"
-                defaultValue="admin@cada.edu.mz"
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+                placeholder="admin@cada.edu.mz"
+                required
                 style={{
                   width: '100%', padding: '10px 12px', borderRadius: '8px',
                   border: '1px solid #bbf7d0', background: '#f9fafb',
@@ -68,7 +99,10 @@ export default function LoginPage() {
               </label>
               <input
                 type="password"
-                defaultValue="password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder="••••••••"
+                required
                 style={{
                   width: '100%', padding: '10px 12px', borderRadius: '8px',
                   border: '1px solid #bbf7d0', background: '#f9fafb',
@@ -93,7 +127,7 @@ export default function LoginPage() {
           </form>
 
           <p style={{ textAlign: 'center', fontSize: '11px', color: '#9ca3af', marginTop: '24px', marginBottom: 0 }}>
-            EduGest © 2026 — Sistema de Gestao Escolar
+            EduGest © 2026 — Sistema de Gestão Escolar
           </p>
         </div>
       </div>

@@ -1,8 +1,8 @@
-import { Bell } from 'lucide-react'
+import { Bell, Loader2 } from 'lucide-react'
 
 interface TopbarProps {
   title: string
-  action?: { label: string; onClick?: () => void }
+  action?: { label: string; onClick?: () => void; loading?: boolean; disabled?: boolean }
 }
 
 export function Topbar({ title, action }: TopbarProps) {
@@ -37,11 +37,18 @@ export function Topbar({ title, action }: TopbarProps) {
           }} />
         </button>
         {action && (
-          <button onClick={action.onClick} style={{
-            padding: '7px 14px', borderRadius: '8px', border: 'none',
-            background: '#15803d', color: '#fff', fontSize: '12px',
-            fontWeight: 500, cursor: 'pointer',
-          }}>
+          <button 
+            disabled={action.disabled || action.loading}
+            onClick={action.onClick} 
+            style={{
+              padding: '7px 14px', borderRadius: '8px', border: 'none',
+              background: '#15803d', color: '#fff', fontSize: '12px',
+              fontWeight: 500, cursor: action.disabled || action.loading ? 'not-allowed' : 'pointer',
+              opacity: action.disabled || action.loading ? 0.7 : 1,
+              display: 'flex', alignItems: 'center', gap: '8px'
+            }}
+          >
+            {action.loading && <Loader2 size={14} className="animate-spin" />}
             {action.label}
           </button>
         )}

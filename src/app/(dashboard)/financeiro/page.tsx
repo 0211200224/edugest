@@ -2,56 +2,43 @@
 
 import { useState } from 'react'
 import { Topbar } from '@/components/layout/topbar'
-import { students, payments, expenses, dashboardMetrics } from '@/lib/mock-data'
-import { formatCurrency, formatDate } from '@/lib/utils'
-import { Search, Plus, CheckCircle, X } from 'lucide-react'
-import type { Student, Payment } from '@/types'
+import { 
+  useFaturas, useDespesas, useDashboardMetrics, 
+  useAlunos, useFaturasByAluno, useRegistarPagamento, 
+  useCreateDespesa 
+} from '@/lib/queries/hooks'
+import { formatCurrency, formatDate, formatDateTime } from '@/lib/utils'
+import { 
+  Search, Plus, CheckCircle, X, Filter, DollarSign, 
+  ArrowUpRight, ArrowDownRight, Wallet, Loader2, AlertTriangle,
+  Receipt, Landmark, CreditCard, ChevronRight
+} from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
+import type { MetodoPagamento, Fatura } from '@/types'
 
 const statusStyle: Record<string, { label: string; bg: string; color: string }> = {
-  paid:    { label: 'Pago',      bg: '#dcfce7', color: '#166534' },
-  pending: { label: 'Pendente',  bg: '#fef9c3', color: '#854d0e' },
-  overdue: { label: 'Em atraso', bg: '#fee2e2', color: '#991b1b' },
+  'Pago':      { label: 'Pago',      bg: '#dcfce7', color: '#166534' },
+  'Pendente':  { label: 'Pendente',  bg: '#fef9c3', color: '#854d0e' },
+  'Em Atraso': { label: 'Em atraso', bg: '#fee2e2', color: '#991b1b' },
 }
 
-const MONTHS = [
-  'Janeiro','Fevereiro','Marco','Abril','Maio','Junho',
-  'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'
-]
-
-const MONTHLY_FEE = 450
-
 export default function FinanceiroPage() {
-  const [tab, setTab]                   = useState<'payments'|'overdue'|'expenses'>('payments')
-  const [search, setSearch]             = useState('')
-  const [filterStatus, setFilter]       = useState('all')
+  const [tab, setTab] = useState<'payments'|'overdue'|'expenses'>('payments')
+  const [search, setSearch] = useState('')
+  const [filterStatus, setFilterStatus] = useState('all')
   const [showRegModal, setShowRegModal] = useState(false)
-  const [paidIds, setPaidIds]           = useState<string[]>([])
+  const [showDespModal, setShowDespModal] = useState(false)
 
-  const allPayments = payments.map(p =>
-    paidIds.includes(p.id)
-      ? { ...p, status: 'paid' as const, paidAt: new Date().toISOString().split('T')[0] }
-      : p
-  )
-
-  const filtered = allPayments.filter(p => {
-    const matchSearch = p.studentName.toLowerCase().includes(search.toLowerCase())
-    const matchStatus = filterStatus === 'all' || p.status === filterStatus
-    return matchSearch && matchStatus
+  const { data: metrics, isLoading: loadingMetrics } = useDashboardMetrics()
+  const { data: faturas, isLoading: loadingFaturas } = useFaturas({ 
+    search: search.length > 2 ? search : undefined,
+    status: tab === 'overdue' ? 'Em Atraso' : (filterStatus !== 'all' ? filterStatus : undefined)
   })
-
-  const overdue   = allPayments.filter(p => p.status === 'overdue')
-  const totalIn   = allPayments.filter(p => p.status === 'paid').reduce((s,p) => s + p.amount, 0)
-  const totalOut  = expenses.reduce((s,e) => s + e.amount, 0)
-  const overdueAmt= overdue.reduce((s,p) => s + p.amount, 0)
-  const revPct    = Math.round((totalIn / dashboardMetrics.revenueTarget) * 100)
-
-  function handlePaid(ids: string[]) {
-    setPaidIds(prev => [...prev, ...ids])
-  }
+  const { data: despesas, isLoading: loadingDespesas } = useDespesas()
 
   const tabStyle = (t: string) => ({
-    padding: '8px 16px', borderRadius: '8px', fontSize: '13px', fontWeight: 500,
-    cursor: 'pointer', border: 'none',
+    padding: '10px 24px', borderRadius: '12px', fontSize: '13px', fontWeight: 700,
+    cursor: 'pointer', border: 'none', transition: 'all 0.2s',
     background: tab === t ? '#15803d' : 'transparent',
     color: tab === t ? '#fff' : '#6b7280',
   })
@@ -59,520 +46,446 @@ export default function FinanceiroPage() {
   return (
     <>
       <Topbar
-        title="Financeiro"
-        action={{ label: '+ Registar pagamento', onClick: () => setShowRegModal(true) }}
+        title="Gestão Financeira"
+        action={{ label: 'Registar Receita', onClick: () => setShowRegModal(true) }}
       />
       <main style={{ flex: 1, overflowY: 'auto', padding: '24px', background: '#f0fdf4' }}>
 
-        {/* Metricas */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: '12px', marginBottom: '20px' }}>
+        {/* Métrica de Performance Financeira */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', marginBottom: '24px' }}>
           {[
-            { label: 'Recebido este mes',  value: formatCurrency(totalIn),       color: '#16a34a', sub: `${revPct}% da meta`,        pct: revPct,  barColor: '#16a34a' },
-            { label: 'Em atraso',          value: formatCurrency(overdueAmt),    color: '#dc2626', sub: `${overdue.length} alunos`,  pct: 20,      barColor: '#dc2626' },
-            { label: 'Despesas do mes',    value: formatCurrency(totalOut),      color: '#d97706', sub: `${expenses.length} registos`,pct: 35,     barColor: '#d97706' },
-            { label: 'Saldo do mes',       value: formatCurrency(totalIn-totalOut),color:'#14532d',sub: 'Entradas - saidas',          pct: 65,      barColor: '#15803d' },
+            { label: 'Receita do Mês', value: formatCurrency(metrics?.receita_mes ?? 0), color: '#16a34a', icon: ArrowUpRight, sub: 'Entradas Liquidadas' },
+            { label: 'Valor em Atraso', value: formatCurrency(metrics?.valor_atraso ?? 0), color: '#dc2626', icon: AlertTriangle, sub: `${metrics?.faturas_atraso ?? 0} Facturas Pendentes` },
+            { label: 'Despesas Gerais', value: formatCurrency(metrics?.despesas_mes ?? 0), color: '#d97706', icon: ArrowDownRight, sub: 'Saídas Operacionais' },
+            { label: 'Saldo de Caixa', value: formatCurrency((metrics?.receita_mes ?? 0) - (metrics?.despesas_mes ?? 0)), color:'#14532d', icon: Wallet, sub: 'Balanço do Período' },
           ].map(m => (
-            <div key={m.label} style={{ background: '#fff', borderRadius: '12px', padding: '16px', border: '1px solid #bbf7d0' }}>
-              <p style={{ fontSize: '11px', fontWeight: 500, color: '#6b7280', margin: '0 0 6px' }}>{m.label}</p>
-              <p style={{ fontSize: '17px', fontWeight: 700, color: m.color, margin: '0 0 4px', lineHeight: 1 }}>{m.value}</p>
-              <p style={{ fontSize: '11px', color: '#9ca3af', margin: '0 0 8px' }}>{m.sub}</p>
-              <div style={{ height: '4px', background: '#f3f4f6', borderRadius: '99px' }}>
-                <div style={{ height: '4px', borderRadius: '99px', background: m.barColor, width: `${Math.min(m.pct,100)}%` }} />
+            <motion.div 
+              key={m.label} 
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              style={{ background: '#fff', borderRadius: '20px', padding: '24px', border: '1px solid #bbf7d0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
+                <p style={{ fontSize: '12px', fontWeight: 700, color: '#6b7280', margin: 0, textTransform: 'uppercase' }}>{m.label}</p>
+                <div style={{ padding: '8px', borderRadius: '10px', background: '#f9fafb' }}>
+                  <m.icon size={16} color={m.color} />
+                </div>
               </div>
-            </div>
+              <p style={{ fontSize: '24px', fontWeight: 800, color: m.color, margin: '0 0 6px', lineHeight: 1 }}>{m.value}</p>
+              <p style={{ fontSize: '11px', color: '#9ca3af', margin: 0, fontWeight: 600 }}>{m.sub}</p>
+            </motion.div>
           ))}
         </div>
 
-        {/* Tabs */}
-        <div style={{ display: 'flex', gap: '4px', marginBottom: '16px', background: '#fff', padding: '4px', borderRadius: '10px', border: '1px solid #bbf7d0', width: 'fit-content' }}>
-          <button style={tabStyle('payments')} onClick={() => setTab('payments')}>Todos os pagamentos</button>
-          <button style={tabStyle('overdue')}  onClick={() => setTab('overdue')}>Em atraso ({overdue.length})</button>
-          <button style={tabStyle('expenses')} onClick={() => setTab('expenses')}>Despesas internas</button>
+        {/* Navegação e Filtros */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '16px' }}>
+          <div style={{ display: 'flex', gap: '4px', background: '#fff', padding: '4px', borderRadius: '16px', border: '1px solid #bbf7d0', width: 'fit-content' }}>
+            <button style={tabStyle('payments')} onClick={() => setTab('payments')}>Facturação</button>
+            <button style={tabStyle('overdue')}  onClick={() => setTab('overdue')}>Inadimplência</button>
+            <button style={tabStyle('expenses')} onClick={() => setTab('expenses')}>Despesas</button>
+          </div>
+          
+          {tab === 'expenses' && (
+            <motion.button 
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
+              onClick={() => setShowDespModal(true)}
+              style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 20px', borderRadius: '14px', background: '#14532d', color: '#fff', border: 'none', fontSize: '14px', fontWeight: 700, cursor: 'pointer', boxShadow: '0 4px 12px rgba(20,83,45,0.2)' }}
+            >
+              <Plus size={18} /> Nova Despesa
+            </motion.button>
+          )}
         </div>
 
-        {/* Tab Pagamentos */}
-        {(tab === 'payments' || tab === 'overdue') && (
-          <div style={{ background: '#fff', borderRadius: '12px', border: '1px solid #bbf7d0', overflow: 'hidden' }}>
-            <div style={{ padding: '16px', borderBottom: '1px solid #f0fdf4', display: 'flex', gap: '12px', alignItems: 'center' }}>
-              <div style={{ flex: 1, position: 'relative' }}>
-                <Search size={14} color="#9ca3af" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }} />
-                <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Pesquisar por aluno..."
-                  style={{ width: '100%', padding: '8px 12px 8px 32px', borderRadius: '8px', border: '1px solid #bbf7d0', background: '#f9fafb', fontSize: '13px', outline: 'none', boxSizing: 'border-box' as const }} />
+        {/* Conteúdo Dinâmico */}
+        <AnimatePresence mode="wait">
+          {(tab === 'payments' || tab === 'overdue') ? (
+            <motion.div 
+              key="faturas-tab"
+              initial={{ opacity: 0, x: -10 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 10 }}
+              style={{ background: '#fff', borderRadius: '24px', border: '1px solid #bbf7d0', overflow: 'hidden', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}
+            >
+              <div style={{ padding: '20px 24px', borderBottom: '1px solid #f0fdf4', display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap', background: '#f9fafb' }}>
+                <div style={{ flex: 1, minWidth: '250px', position: 'relative' }}>
+                  <Search size={16} color="#9ca3af" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
+                  <input 
+                    value={search} 
+                    onChange={e => setSearch(e.target.value)} 
+                    placeholder="Pesquisar por nome de aluno..."
+                    style={{ width: '100%', padding: '10px 12px 10px 40px', borderRadius: '12px', border: '1px solid #e5e7eb', background: '#fff', fontSize: '14px', outline: 'none' }} 
+                  />
+                </div>
+                {tab === 'payments' && (
+                  <select 
+                    value={filterStatus} 
+                    onChange={e => setFilterStatus(e.target.value)}
+                    style={{ padding: '10px 16px', borderRadius: '12px', border: '1px solid #e5e7eb', background: '#fff', fontSize: '14px', outline: 'none', color: '#374151', cursor: 'pointer' }}
+                  >
+                    <option value="all">Todos os Estados</option>
+                    <option value="Pago">Pago</option>
+                    <option value="Pendente">Pendente</option>
+                    <option value="Em Atraso">Em Atraso</option>
+                  </select>
+                )}
               </div>
-              {tab === 'payments' && (
-                <select value={filterStatus} onChange={e => setFilter(e.target.value)}
-                  style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', background: '#f9fafb', fontSize: '13px', outline: 'none', color: '#374151' }}>
-                  <option value="all">Todos</option>
-                  <option value="paid">Pagos</option>
-                  <option value="pending">Pendentes</option>
-                  <option value="overdue">Em atraso</option>
-                </select>
-              )}
-            </div>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ background: '#f9fafb' }}>
-                  {['Aluno','Turma','Mes','Vencimento','Pagamento','Valor','Estado'].map(h => (
-                    <th key={h} style={{ textAlign: 'left', padding: '10px 16px', fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {(tab === 'overdue' ? overdue : filtered).map((p, i) => {
-                  const st  = statusStyle[p.status]
-                  const list = tab === 'overdue' ? overdue : filtered
-                  return (
-                    <tr key={p.id} style={{ borderBottom: i < list.length-1 ? '1px solid #f9fafb' : 'none' }}>
-                      <td style={{ padding: '12px 16px', fontSize: '13px', fontWeight: 500, color: '#111827' }}>{p.studentName}</td>
-                      <td style={{ padding: '12px 16px', fontSize: '12px', color: '#6b7280' }}>{p.className}</td>
-                      <td style={{ padding: '12px 16px', fontSize: '12px', color: '#374151' }}>{p.month}</td>
-                      <td style={{ padding: '12px 16px', fontSize: '12px', color: '#6b7280' }}>{formatDate(p.dueDate)}</td>
-                      <td style={{ padding: '12px 16px', fontSize: '12px', color: '#6b7280' }}>{p.paidAt ? formatDate(p.paidAt) : '—'}</td>
-                      <td style={{ padding: '12px 16px', fontSize: '12px', fontWeight: 600, color: '#14532d' }}>{formatCurrency(p.amount)}</td>
-                      <td style={{ padding: '12px 16px' }}>
-                        <span style={{ background: st.bg, color: st.color, fontSize: '10px', fontWeight: 600, padding: '3px 8px', borderRadius: '99px' }}>{st.label}</span>
-                      </td>
+              
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ background: '#fff' }}>
+                      {['Entidade','Descrição','Vencimento','Pagamento','Valor','Estado'].map(h => (
+                        <th key={h} style={{ textAlign: 'left', padding: '16px 24px', fontSize: '11px', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
+                      ))}
                     </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-            {(tab === 'overdue' ? overdue : filtered).length === 0 && (
-              <div style={{ padding: '40px', textAlign: 'center', color: '#9ca3af', fontSize: '13px' }}>Nenhum pagamento encontrado</div>
-            )}
-          </div>
-        )}
-
-        {/* Tab Despesas */}
-        {tab === 'expenses' && (
-          <div style={{ background: '#fff', borderRadius: '12px', border: '1px solid #bbf7d0', overflow: 'hidden' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ background: '#f9fafb' }}>
-                  {['Categoria','Descricao','Data','Valor'].map(h => (
-                    <th key={h} style={{ textAlign: 'left', padding: '10px 16px', fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {expenses.map((e, i) => (
-                  <tr key={e.id} style={{ borderBottom: i < expenses.length-1 ? '1px solid #f9fafb' : 'none' }}>
-                    <td style={{ padding: '12px 16px' }}>
-                      <span style={{ background: '#fef9c3', color: '#854d0e', fontSize: '10px', fontWeight: 600, padding: '3px 8px', borderRadius: '99px' }}>{e.category}</span>
-                    </td>
-                    <td style={{ padding: '12px 16px', fontSize: '13px', color: '#374151' }}>{e.description}</td>
-                    <td style={{ padding: '12px 16px', fontSize: '12px', color: '#6b7280' }}>{formatDate(e.date)}</td>
-                    <td style={{ padding: '12px 16px', fontSize: '13px', fontWeight: 600, color: '#dc2626' }}>{formatCurrency(e.amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div style={{ padding: '16px', borderTop: '1px solid #f0fdf4', display: 'flex', justifyContent: 'flex-end' }}>
-              <span style={{ fontSize: '13px', color: '#6b7280' }}>Total: <strong style={{ color: '#dc2626' }}>{formatCurrency(totalOut)}</strong></span>
-            </div>
-          </div>
-        )}
+                  </thead>
+                  <tbody>
+                    {loadingFaturas ? (
+                      [...Array(5)].map((_, i) => (
+                        <tr key={`skel-${i}`}><td colSpan={6} style={{ padding: '24px' }}><div style={{ height: '24px', background: '#f3f4f6', borderRadius: '6px', animation: 'pulse 2s infinite' }} /></td></tr>
+                      ))
+                    ) : (
+                      (faturas || []).map((f, i) => {
+                        const st = statusStyle[f.status] || { label: f.status, bg: '#f3f4f6', color: '#374151' }
+                        return (
+                          <motion.tr 
+                            key={f.id}
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            whileHover={{ backgroundColor: '#f9fafb' }}
+                            style={{ borderBottom: i < (faturas?.length ?? 0) - 1 ? '1px solid #f9fafb' : 'none' }}
+                          >
+                            <td style={{ padding: '16px 24px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                <div style={{ width: '32px', height: '32px', borderRadius: '10px', background: '#f3f4f6', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 800 }}>{f.aluno?.nome[0]}</div>
+                                <div>
+                                  <p style={{ fontSize: '14px', fontWeight: 700, color: '#111827', margin: 0 }}>{f.aluno?.nome}</p>
+                                  <p style={{ fontSize: '12px', color: '#6b7280', margin: 0 }}>ID: {f.aluno?.doc_numero}</p>
+                                </div>
+                              </div>
+                            </td>
+                            <td style={{ padding: '16px 24px', fontSize: '13px', color: '#374151', fontWeight: 600 }}>{f.tipo}</td>
+                            <td style={{ padding: '16px 24px', fontSize: '13px', color: '#6b7280' }}>{formatDate(f.data_vencimento)}</td>
+                            <td style={{ padding: '16px 24px', fontSize: '13px', color: '#6b7280' }}>{f.data_pagamento ? formatDate(f.data_pagamento) : '—'}</td>
+                            <td style={{ padding: '16px 24px', fontSize: '14px', fontWeight: 800, color: '#14532d' }}>{formatCurrency(f.valor)}</td>
+                            <td style={{ padding: '16px 24px' }}>
+                              <span style={{ background: st.bg, color: st.color, fontSize: '10px', fontWeight: 800, padding: '4px 12px', borderRadius: '99px', textTransform: 'uppercase' }}>
+                                {st.label}
+                              </span>
+                            </td>
+                          </motion.tr>
+                        )
+                      })
+                    )}
+                  </tbody>
+                </table>
+                {!loadingFaturas && (faturas?.length === 0) && (
+                  <div style={{ padding: '100px 40px', textAlign: 'center', color: '#9ca3af' }}>
+                    <Receipt size={48} style={{ margin: '0 auto 16px', opacity: 0.1 }} />
+                    <p style={{ fontSize: '15px', fontWeight: 500 }}>Nenhum registo financeiro encontrado para esta selecção.</p>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          ) : (
+            <motion.div 
+              key="expenses-tab"
+              initial={{ opacity: 0, x: 10 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -10 }}
+              style={{ background: '#fff', borderRadius: '24px', border: '1px solid #bbf7d0', overflow: 'hidden', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}
+            >
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ background: '#f9fafb' }}>
+                      {['Categoria','Descrição / Motivo','Data de Saída','Valor'].map(h => (
+                        <th key={h} style={{ textAlign: 'left', padding: '16px 24px', fontSize: '11px', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', borderBottom: '1px solid #f0fdf4' }}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loadingDespesas ? (
+                       [...Array(5)].map((_, i) => (
+                        <tr key={`skel-d-${i}`}><td colSpan={4} style={{ padding: '24px' }}><div style={{ height: '24px', background: '#f3f4f6', borderRadius: '6px', animation: 'pulse 2s infinite' }} /></td></tr>
+                      ))
+                    ) : (
+                      (despesas || []).map((e, i) => (
+                        <tr key={e.id} style={{ borderBottom: i < (despesas?.length ?? 0) - 1 ? '1px solid #f9fafb' : 'none' }}>
+                          <td style={{ padding: '18px 24px' }}>
+                            <span style={{ background: '#fee2e2', color: '#991b1b', fontSize: '10px', fontWeight: 800, padding: '4px 12px', borderRadius: '99px', textTransform: 'uppercase' }}>{e.categoria}</span>
+                          </td>
+                          <td style={{ padding: '18px 24px', fontSize: '14px', color: '#374151', fontWeight: 600 }}>{e.descricao}</td>
+                          <td style={{ padding: '18px 24px', fontSize: '13px', color: '#6b7280' }}>{formatDate(e.data)}</td>
+                          <td style={{ padding: '18px 24px', fontSize: '15px', fontWeight: 800, color: '#dc2626' }}>{formatCurrency(e.valor)}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+                {!loadingDespesas && (despesas?.length === 0) && (
+                  <div style={{ padding: '100px 40px', textAlign: 'center', color: '#9ca3af' }}>
+                    <Landmark size={48} style={{ margin: '0 auto 16px', opacity: 0.1 }} />
+                    <p style={{ fontSize: '15px', fontWeight: 500 }}>Nenhuma despesa registada no período actual.</p>
+                  </div>
+                )}
+              </div>
+              <div style={{ padding: '24px 32px', borderTop: '1px solid #f0fdf4', display: 'flex', justifyContent: 'flex-end', background: '#f9fafb' }}>
+                <div style={{ textAlign: 'right' }}>
+                  <p style={{ fontSize: '12px', color: '#6b7280', margin: '0 0 4px', fontWeight: 600, textTransform: 'uppercase' }}>Total de Saídas Operacionais</p>
+                  <p style={{ color: '#dc2626', fontSize: '24px', fontWeight: 800, margin: 0 }}>{formatCurrency(metrics?.despesas_mes ?? 0)}</p>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </main>
 
-      {/* Modal registar pagamento */}
-      {showRegModal && (
-        <RegistarPagamentoModal
-          onClose={() => setShowRegModal(false)}
-          onConfirm={handlePaid}
-          allPayments={allPayments}
-        />
-      )}
+      {/* Modais */}
+      <AnimatePresence>
+        {showRegModal && <RegistarPagamentoModal onClose={() => setShowRegModal(false)} />}
+        {showDespModal && <NovaDespesaModal onClose={() => setShowDespModal(false)} />}
+      </AnimatePresence>
     </>
   )
 }
 
 // ─── MODAL REGISTAR PAGAMENTO ─────────────────────────────────────────────────
-function RegistarPagamentoModal({
-  onClose, onConfirm, allPayments
-}: {
-  onClose: () => void
-  onConfirm: (ids: string[]) => void
-  allPayments: Payment[]
-}) {
-  const [step, setStep]               = useState<1|2|3>(1)
-  const [searchStudent, setSearch]    = useState('')
-  const [selectedStudent, setStudent] = useState<Student | null>(null)
+function RegistarPagamentoModal({ onClose }: { onClose: () => void }) {
+  const [step, setStep] = useState<1|2|3>(1)
+  const [search, setSearch] = useState('')
+  const [selectedStudent, setStudent] = useState<any>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [paymentType, setPayType]     = useState<'mensal'|'anual'>('mensal')
-  const [method, setMethod]           = useState('cash')
-  const [date, setDate]               = useState(new Date().toISOString().split('T')[0])
-  const [done, setDone]               = useState(false)
+  const [method, setMethod] = useState<MetodoPagamento>('Dinheiro')
+  const [ref, setRef] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [done, setDone] = useState(false)
 
-  const filteredStudents = students.filter(s =>
-    s.name.toLowerCase().includes(searchStudent.toLowerCase()) ||
-    s.docNumber.toLowerCase().includes(searchStudent.toLowerCase())
-  )
+  const { data: students } = useAlunos({ search: search.length > 2 ? search : undefined })
+  const { data: unpaidInvoices, isLoading: loadingInvoices } = useFaturasByAluno(selectedStudent?.id)
+  const registarPagamentoMutation = useRegistarPagamento()
 
-  const studentPayments = selectedStudent
-    ? allPayments.filter(p => p.studentId === selectedStudent.id && p.status !== 'paid')
-    : []
-
-  const annualPayments = selectedStudent
-    ? allPayments.filter(p => p.studentId === selectedStudent.id)
-    : []
-
-  const unpaidAll = annualPayments.filter(p => p.status !== 'paid')
-
-  function toggleId(id: string) {
-    setSelectedIds(prev =>
-      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
-    )
+  const toggleId = (id: string) => {
+    setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
   }
 
-  function selectAll() {
-    if (paymentType === 'anual') {
-      setSelectedIds(unpaidAll.map(p => p.id))
+  const handleConfirm = async () => {
+    if (selectedIds.length === 0) return
+    setLoading(true)
+    try {
+      await registarPagamentoMutation.mutateAsync({
+        fatura_ids: selectedIds,
+        metodo_pagamento: method,
+        data_pagamento: new Date().toISOString().split('T')[0],
+        referencia: ref || undefined
+      })
+      setDone(true)
+    } catch (err: any) {
+      alert('Erro: ' + err.message)
+    } finally {
+      setLoading(false)
     }
   }
 
-  function handleConfirm() {
-    onConfirm(selectedIds)
-    setDone(true)
-  }
-
-  const totalSelected = selectedIds.length * MONTHLY_FEE
-
-  const fieldStyle = { width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #bbf7d0', background: '#f9fafb', fontSize: '13px', outline: 'none', boxSizing: 'border-box' as const }
-  const labelStyle = { display: 'block', fontSize: '12px', fontWeight: 500, color: '#374151', marginBottom: '6px' } as const
+  const total = (unpaidInvoices || []).filter(f => selectedIds.includes(f.id)).reduce((s, f) => s + Number(f.valor), 0)
 
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}>
-      <div style={{ background: '#fff', borderRadius: '16px', width: '100%', maxWidth: '560px', margin: '16px', boxSizing: 'border-box', maxHeight: '90vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-
-        {/* Header */}
-        <div style={{ padding: '24px 28px 16px', borderBottom: '1px solid #f0fdf4', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-          <h2 style={{ fontSize: '16px', fontWeight: 700, color: '#14532d', margin: 0 }}>Registar pagamento</h2>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af', display: 'flex' }}>
-            <X size={20} />
-          </button>
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={modalOverlayStyle}>
+      <motion.div initial={{ scale: 0.95, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 20 }} style={modalContentStyle}>
+        
+        <div style={{ padding: '24px 32px', borderBottom: '1px solid #f0fdf4', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#14532d', margin: 0 }}>Registar Fluxo de Caixa</h2>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af' }}><X size={24} /></button>
         </div>
 
-        {/* Steps indicator */}
-        {!done && (
-          <div style={{ padding: '12px 28px', borderBottom: '1px solid #f0fdf4', display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0 }}>
-            {[
-              { n: 1, label: 'Seleccionar aluno' },
-              { n: 2, label: 'Escolher meses' },
-              { n: 3, label: 'Confirmar' },
-            ].map((s, i) => (
-              <div key={s.n} style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: i < 2 ? 1 : 'none' }}>
-                <div style={{
-                  width: '24px', height: '24px', borderRadius: '50%', flexShrink: 0,
-                  background: step >= s.n ? '#15803d' : '#f3f4f6',
-                  color: step >= s.n ? '#fff' : '#9ca3af',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: '11px', fontWeight: 700,
-                }}>{step > s.n ? '✓' : s.n}</div>
-                <span style={{ fontSize: '11px', color: step === s.n ? '#14532d' : '#9ca3af', fontWeight: step === s.n ? 600 : 400 }}>{s.label}</span>
-                {i < 2 && <div style={{ flex: 1, height: '1px', background: step > s.n ? '#15803d' : '#e5e7eb' }} />}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Content */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '20px 28px' }}>
-
+        <div style={{ flex: 1, overflowY: 'auto', padding: '32px' }}>
           {done ? (
             <div style={{ textAlign: 'center', padding: '20px 0' }}>
-              <div style={{ width: '60px', height: '60px', background: '#dcfce7', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
-                <CheckCircle size={28} color="#16a34a" />
-              </div>
-              <h3 style={{ fontSize: '18px', fontWeight: 700, color: '#14532d', margin: '0 0 8px' }}>Pagamento registado!</h3>
-              <p style={{ fontSize: '13px', color: '#6b7280', margin: '0 0 4px' }}>
-                {selectedIds.length} {selectedIds.length === 1 ? 'mensalidade paga' : 'mensalidades pagas'}
-              </p>
-              <p style={{ fontSize: '16px', fontWeight: 700, color: '#14532d', margin: '0 0 24px' }}>
-                Total: {formatCurrency(totalSelected)}
-              </p>
-              <button onClick={onClose} style={{ padding: '10px 28px', borderRadius: '8px', background: '#15803d', color: '#fff', border: 'none', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
-                Fechar
-              </button>
+              <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} style={{ width: '80px', height: '80px', background: '#dcfce7', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px', color: '#16a34a' }}>
+                <CheckCircle size={40} />
+              </motion.div>
+              <h3 style={{ fontSize: '22px', fontWeight: 800, color: '#14532d', margin: '0 0 12px' }}>Pagamento Processado</h3>
+              <p style={{ fontSize: '15px', color: '#6b7280', margin: '0 0 32px', lineHeight: 1.6 }}>A transação foi validada com sucesso e o recibo digital foi enviado ao encarregado.</p>
+              <button onClick={onClose} style={{ width: '100%', padding: '14px', borderRadius: '12px', background: '#15803d', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>Concluir Operação</button>
             </div>
           ) : (
-
             <>
-              {/* Step 1 — Seleccionar aluno */}
               {step === 1 && (
                 <div>
-                  <p style={{ fontSize: '13px', color: '#6b7280', margin: '0 0 16px' }}>
-                    Pesquise o aluno pelo nome ou numero de documento.
-                  </p>
-                  <div style={{ position: 'relative', marginBottom: '16px' }}>
-                    <Search size={14} color="#9ca3af" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }} />
-                    <input
-                      value={searchStudent}
-                      onChange={e => setSearch(e.target.value)}
-                      placeholder="Nome ou numero do documento..."
-                      autoFocus
-                      style={{ ...fieldStyle, paddingLeft: '32px' }}
-                    />
+                  <p style={{ fontSize: '14px', color: '#6b7280', marginBottom: '20px' }}>Identifique o aluno para visualizar as facturas pendentes.</p>
+                  <div style={{ position: 'relative', marginBottom: '20px' }}>
+                    <Search size={18} color="#9ca3af" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
+                    <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Pesquisar por Nome ou BI..." autoFocus style={{ ...fieldStyle, paddingLeft: '44px' }} />
                   </div>
-
-                  {searchStudent.length > 0 && (
-                    <div style={{ border: '1px solid #bbf7d0', borderRadius: '10px', overflow: 'hidden' }}>
-                      {filteredStudents.length === 0 ? (
-                        <div style={{ padding: '20px', textAlign: 'center', color: '#9ca3af', fontSize: '13px' }}>Nenhum aluno encontrado</div>
-                      ) : (
-                        filteredStudents.slice(0, 8).map((s, i) => {
-                          const sPays = allPayments.filter(p => p.studentId === s.id)
-                          const overdueCount = sPays.filter(p => p.status === 'overdue').length
-                          const pendingCount = sPays.filter(p => p.status === 'pending').length
-                          return (
-                            <div
-                              key={s.id}
-                              onClick={() => { setStudent(s); setSearch(s.name) }}
-                              style={{
-                                display: 'flex', alignItems: 'center', gap: '12px',
-                                padding: '12px 14px', cursor: 'pointer',
-                                borderBottom: i < filteredStudents.slice(0,8).length-1 ? '1px solid #f0fdf4' : 'none',
-                                background: selectedStudent?.id === s.id ? '#f0fdf4' : '#fff',
-                              }}
-                              onMouseEnter={e => (e.currentTarget.style.background = '#f0fdf4')}
-                              onMouseLeave={e => (e.currentTarget.style.background = selectedStudent?.id === s.id ? '#f0fdf4' : '#fff')}
-                            >
-                              <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: s.avatarColor, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 700, color: '#fff', flexShrink: 0 }}>
-                                {s.photoInitials}
-                              </div>
-                              <div style={{ flex: 1 }}>
-                                <p style={{ fontSize: '13px', fontWeight: 600, color: '#111827', margin: '0 0 2px' }}>{s.name}</p>
-                                <p style={{ fontSize: '11px', color: '#6b7280', margin: 0 }}>{s.className} · {s.docNumber}</p>
-                              </div>
-                              <div style={{ display: 'flex', gap: '6px' }}>
-                                {overdueCount > 0 && (
-                                  <span style={{ background: '#fee2e2', color: '#991b1b', fontSize: '10px', fontWeight: 600, padding: '2px 7px', borderRadius: '99px' }}>
-                                    {overdueCount} atraso
-                                  </span>
-                                )}
-                                {pendingCount > 0 && (
-                                  <span style={{ background: '#fef9c3', color: '#854d0e', fontSize: '10px', fontWeight: 600, padding: '2px 7px', borderRadius: '99px' }}>
-                                    {pendingCount} pendente
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          )
-                        })
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Step 2 — Escolher meses */}
-              {step === 2 && selectedStudent && (
-                <div>
-                  {/* Info aluno */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 14px', background: '#f0fdf4', borderRadius: '10px', marginBottom: '20px', border: '1px solid #bbf7d0' }}>
-                    <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: selectedStudent.avatarColor, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 700, color: '#fff', flexShrink: 0 }}>
-                      {selectedStudent.photoInitials}
-                    </div>
-                    <div>
-                      <p style={{ fontSize: '13px', fontWeight: 600, color: '#14532d', margin: 0 }}>{selectedStudent.name}</p>
-                      <p style={{ fontSize: '11px', color: '#6b7280', margin: 0 }}>{selectedStudent.className} · {selectedStudent.docNumber}</p>
-                    </div>
-                  </div>
-
-                  {/* Tipo de pagamento */}
-                  <div style={{ marginBottom: '20px' }}>
-                    <label style={labelStyle}>Tipo de pagamento</label>
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      {[
-                        { value: 'mensal', label: 'Mensal', desc: 'Seleccionar meses individualmente' },
-                        { value: 'anual',  label: 'Anual',  desc: 'Pagar todos os meses em atraso' },
-                      ].map(t => (
-                        <div
-                          key={t.value}
-                          onClick={() => {
-                            setPayType(t.value as 'mensal'|'anual')
-                            if (t.value === 'anual') {
-                              setSelectedIds(unpaidAll.map(p => p.id))
-                            } else {
-                              setSelectedIds([])
-                            }
-                          }}
-                          style={{
-                            flex: 1, padding: '12px 14px', borderRadius: '10px', cursor: 'pointer',
-                            border: `2px solid ${paymentType === t.value ? '#15803d' : '#e5e7eb'}`,
-                            background: paymentType === t.value ? '#f0fdf4' : '#fff',
-                          }}
-                        >
-                          <p style={{ fontSize: '13px', fontWeight: 700, color: paymentType === t.value ? '#14532d' : '#374151', margin: '0 0 2px' }}>{t.label}</p>
-                          <p style={{ fontSize: '11px', color: '#6b7280', margin: 0 }}>{t.desc}</p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    {students?.slice(0, 5).map(s => (
+                      <motion.div 
+                        key={s.id} 
+                        whileHover={{ x: 4, backgroundColor: '#f0fdf4' }}
+                        onClick={() => { setStudent(s); setStep(2) }}
+                        style={{ padding: '16px', borderRadius: '16px', border: '1px solid #bbf7d0', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '16px' }}
+                      >
+                        <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: '#dcfce7', color: '#16a34a', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 800 }}>{s.nome[0]}</div>
+                        <div style={{ flex: 1 }}>
+                          <p style={{ fontSize: '14px', fontWeight: 700, color: '#111827', margin: 0 }}>{s.nome}</p>
+                          <p style={{ fontSize: '12px', color: '#9ca3af', margin: 0 }}>BI: {s.doc_numero}</p>
                         </div>
-                      ))}
-                    </div>
+                        <ChevronRight size={18} color="#d1d5db" />
+                      </motion.div>
+                    ))}
                   </div>
-
-                  {/* Lista de mensalidades */}
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <label style={{ ...labelStyle, marginBottom: 0 }}>
-                        {paymentType === 'anual' ? 'Mensalidades em atraso / pendentes' : 'Seleccione os meses a pagar'}
-                      </label>
-                      {paymentType === 'mensal' && studentPayments.length > 0 && (
-                        <button
-                          onClick={() => setSelectedIds(studentPayments.map(p => p.id))}
-                          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '12px', color: '#15803d', fontWeight: 500 }}
-                        >
-                          Seleccionar todos
-                        </button>
-                      )}
-                    </div>
-
-                    {studentPayments.length === 0 ? (
-                      <div style={{ padding: '20px', textAlign: 'center', background: '#f0fdf4', borderRadius: '10px', border: '1px solid #bbf7d0' }}>
-                        <CheckCircle size={24} color="#16a34a" style={{ margin: '0 auto 8px', display: 'block' }} />
-                        <p style={{ fontSize: '13px', color: '#14532d', fontWeight: 600, margin: '0 0 4px' }}>Sem pagamentos em atraso</p>
-                        <p style={{ fontSize: '12px', color: '#6b7280', margin: 0 }}>Este aluno esta em dia com todos os pagamentos.</p>
-                      </div>
-                    ) : (
-                      <div style={{ border: '1px solid #e5e7eb', borderRadius: '10px', overflow: 'hidden' }}>
-                        {studentPayments.map((p, i) => {
-                          const checked = selectedIds.includes(p.id)
-                          const st = statusStyle[p.status]
-                          return (
-                            <div
-                              key={p.id}
-                              onClick={() => paymentType === 'mensal' && toggleId(p.id)}
-                              style={{
-                                display: 'flex', alignItems: 'center', gap: '12px',
-                                padding: '12px 14px', cursor: paymentType === 'mensal' ? 'pointer' : 'default',
-                                borderBottom: i < studentPayments.length-1 ? '1px solid #f3f4f6' : 'none',
-                                background: checked ? '#f0fdf4' : '#fff',
-                              }}
-                            >
-                              {paymentType === 'mensal' && (
-                                <div style={{
-                                  width: '18px', height: '18px', borderRadius: '4px', flexShrink: 0,
-                                  border: `2px solid ${checked ? '#15803d' : '#d1d5db'}`,
-                                  background: checked ? '#15803d' : '#fff',
-                                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                }}>
-                                  {checked && <span style={{ color: '#fff', fontSize: '11px', fontWeight: 700 }}>✓</span>}
-                                </div>
-                              )}
-                              <div style={{ flex: 1 }}>
-                                <p style={{ fontSize: '13px', fontWeight: 500, color: '#111827', margin: '0 0 2px' }}>{p.month}</p>
-                                <p style={{ fontSize: '11px', color: '#6b7280', margin: 0 }}>Vencimento: {formatDate(p.dueDate)}</p>
-                              </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                <span style={{ fontSize: '13px', fontWeight: 700, color: '#14532d' }}>{formatCurrency(p.amount)}</span>
-                                <span style={{ background: st.bg, color: st.color, fontSize: '10px', fontWeight: 600, padding: '2px 7px', borderRadius: '99px' }}>{st.label}</span>
-                              </div>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Total seleccionado */}
-                  {selectedIds.length > 0 && (
-                    <div style={{ marginTop: '16px', padding: '12px 14px', background: '#dcfce7', borderRadius: '10px', border: '1px solid #bbf7d0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '13px', color: '#14532d', fontWeight: 500 }}>
-                        {selectedIds.length} {selectedIds.length === 1 ? 'mensalidade' : 'mensalidades'} seleccionada{selectedIds.length !== 1 ? 's' : ''}
-                      </span>
-                      <span style={{ fontSize: '15px', fontWeight: 700, color: '#14532d' }}>{formatCurrency(totalSelected)}</span>
-                    </div>
-                  )}
                 </div>
               )}
 
-              {/* Step 3 — Confirmar */}
-              {step === 3 && selectedStudent && (
+              {step === 2 && (
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 14px', background: '#f0fdf4', borderRadius: '10px', marginBottom: '20px', border: '1px solid #bbf7d0' }}>
-                    <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: selectedStudent.avatarColor, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 700, color: '#fff', flexShrink: 0 }}>
-                      {selectedStudent.photoInitials}
-                    </div>
+                  <div style={{ padding: '16px', background: '#f0fdf4', borderRadius: '16px', marginBottom: '24px', display: 'flex', gap: '16px', alignItems: 'center', border: '1px solid #bbf7d0' }}>
+                    <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: '#15803d', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 800 }}>{selectedStudent.nome[0]}</div>
                     <div style={{ flex: 1 }}>
-                      <p style={{ fontSize: '13px', fontWeight: 600, color: '#14532d', margin: 0 }}>{selectedStudent.name}</p>
-                      <p style={{ fontSize: '11px', color: '#6b7280', margin: 0 }}>{selectedStudent.className}</p>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <p style={{ fontSize: '18px', fontWeight: 700, color: '#14532d', margin: 0 }}>{formatCurrency(totalSelected)}</p>
-                      <p style={{ fontSize: '11px', color: '#6b7280', margin: 0 }}>{selectedIds.length} mensalidade{selectedIds.length !== 1 ? 's' : ''}</p>
+                      <p style={{ fontSize: '14px', fontWeight: 800, color: '#14532d', margin: 0 }}>{selectedStudent.nome}</p>
+                      <p style={{ fontSize: '12px', color: '#6b7280', margin: 0 }}>{selectedStudent.doc_numero}</p>
                     </div>
                   </div>
+                  <p style={{ fontSize: '13px', fontWeight: 800, color: '#374151', marginBottom: '16px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Facturas em Aberto</p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    {loadingInvoices ? <div style={{ textAlign: 'center', padding: '20px' }}><Loader2 className="animate-spin inline-block" /></div> : 
+                      unpaidInvoices?.filter(f => f.status !== 'Pago').map(f => (
+                        <div 
+                          key={f.id} 
+                          onClick={() => toggleId(f.id)}
+                          style={{ padding: '16px', borderRadius: '16px', border: `2px solid ${selectedIds.includes(f.id) ? '#15803d' : '#e5e7eb'}`, background: selectedIds.includes(f.id) ? '#f0fdf4' : '#fff', cursor: 'pointer', transition: 'all 0.2s' }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <div>
+                              <p style={{ fontSize: '14px', fontWeight: 700, margin: '0 0 4px', color: selectedIds.includes(f.id) ? '#15803d' : '#111827' }}>{f.tipo}</p>
+                              <p style={{ fontSize: '12px', color: '#9ca3af', margin: 0 }}>Vencimento: {formatDate(f.data_vencimento)}</p>
+                            </div>
+                            <span style={{ fontSize: '15px', fontWeight: 800, color: '#14532d' }}>{formatCurrency(f.valor)}</span>
+                          </div>
+                        </div>
+                    ))}
+                    {(!loadingInvoices && unpaidInvoices?.filter(f => f.status !== 'Pago').length === 0) && <p style={{ textAlign: 'center', color: '#9ca3af', fontSize: '14px', padding: '20px' }}>Nenhuma factura pendente para este aluno.</p>}
+                  </div>
+                </div>
+              )}
 
-                  <div style={{ marginBottom: '16px' }}>
-                    <label style={labelStyle}>Metodo de pagamento</label>
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      {[
-                        { value: 'cash',     label: 'Dinheiro' },
-                        { value: 'transfer', label: 'Transferencia' },
-                        { value: 'check',    label: 'Cheque' },
-                      ].map(m => (
-                        <button key={m.value} onClick={() => setMethod(m.value)} style={{
-                          flex: 1, padding: '10px', borderRadius: '8px', cursor: 'pointer', fontSize: '13px',
-                          border: `2px solid ${method === m.value ? '#15803d' : '#e5e7eb'}`,
-                          background: method === m.value ? '#f0fdf4' : '#fff',
-                          color: method === m.value ? '#14532d' : '#374151',
-                          fontWeight: method === m.value ? 600 : 400,
-                        }}>
-                          {m.label}
+              {step === 3 && (
+                <div>
+                  <div style={{ padding: '24px', background: '#f9fafb', borderRadius: '20px', marginBottom: '24px', border: '1px solid #e5e7eb', textAlign: 'center' }}>
+                    <p style={{ fontSize: '12px', color: '#6b7280', margin: '0 0 8px', fontWeight: 700, textTransform: 'uppercase' }}>Total a Liquidar</p>
+                    <p style={{ fontSize: '32px', fontWeight: 800, color: '#14532d', margin: 0 }}>{formatCurrency(total)}</p>
+                    <div style={{ fontSize: '12px', color: '#9ca3af', marginTop: '8px' }}>{selectedIds.length} facturas selecionadas</div>
+                  </div>
+                  
+                  <div style={{ marginBottom: '20px' }}>
+                    <label style={labelStyle}>Método de Liquidação</label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
+                      {['Dinheiro', 'M-Pesa', 'Transferência'].map(m => (
+                        <button 
+                          key={m} 
+                          onClick={() => setMethod(m as MetodoPagamento)}
+                          style={{ padding: '12px', borderRadius: '12px', border: `2px solid ${method === m ? '#15803d' : '#e5e7eb'}`, background: method === m ? '#f0fdf4' : '#fff', fontSize: '13px', fontWeight: 700, cursor: 'pointer', transition: 'all 0.2s', color: method === m ? '#15803d' : '#6b7280' }}
+                        >
+                          {m}
                         </button>
                       ))}
                     </div>
                   </div>
-
-                  <div style={{ marginBottom: '20px' }}>
-                    <label style={labelStyle}>Data do pagamento</label>
-                    <input type="date" value={date} onChange={e => setDate(e.target.value)} style={fieldStyle} />
-                  </div>
-
-                  <div style={{ background: '#f9fafb', borderRadius: '10px', padding: '14px', border: '1px solid #e5e7eb' }}>
-                    <p style={{ fontSize: '12px', fontWeight: 600, color: '#374151', margin: '0 0 10px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Resumo</p>
-                    {allPayments.filter(p => selectedIds.includes(p.id)).map(p => (
-                      <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', borderBottom: '1px solid #f3f4f6', fontSize: '12px' }}>
-                        <span style={{ color: '#374151' }}>{p.month}</span>
-                        <span style={{ fontWeight: 600, color: '#14532d' }}>{formatCurrency(p.amount)}</span>
-                      </div>
-                    ))}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0 0', fontSize: '14px', fontWeight: 700 }}>
-                      <span style={{ color: '#14532d' }}>Total a receber</span>
-                      <span style={{ color: '#14532d' }}>{formatCurrency(totalSelected)}</span>
-                    </div>
-                  </div>
+                  
+                  {(method === 'M-Pesa' || method === 'Transferência') && (
+                    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+                      <label style={labelStyle}>Referência da Transação</label>
+                      <input value={ref} onChange={e => setRef(e.target.value)} placeholder="Ex: TXN123456789" style={fieldStyle} />
+                    </motion.div>
+                  )}
                 </div>
               )}
             </>
           )}
         </div>
 
-        {/* Footer botoes */}
         {!done && (
-          <div style={{ padding: '16px 28px', borderTop: '1px solid #f0fdf4', display: 'flex', justifyContent: 'space-between', flexShrink: 0 }}>
-            <button
-              onClick={() => step === 1 ? onClose() : setStep(s => (s - 1) as 1|2|3)}
-              style={{ padding: '10px 20px', borderRadius: '8px', border: '1px solid #d1d5db', background: '#fff', color: '#374151', fontSize: '13px', cursor: 'pointer' }}
+          <div style={{ padding: '24px 32px 32px', borderTop: '1px solid #f0fdf4', display: 'flex', gap: '12px' }}>
+            <button 
+              onClick={() => step === 1 ? onClose() : setStep(s => (s - 1) as any)}
+              style={{ flex: 1, padding: '14px', borderRadius: '12px', border: '1px solid #e5e7eb', background: '#fff', color: '#374151', fontWeight: 700, cursor: 'pointer' }}
             >
-              {step === 1 ? 'Cancelar' : 'Anterior'}
+              {step === 1 ? 'Cancelar' : 'Voltar'}
             </button>
-            <button
-              onClick={() => {
-                if (step === 1 && selectedStudent) setStep(2)
-                else if (step === 2 && selectedIds.length > 0) setStep(3)
-                else if (step === 3) handleConfirm()
-              }}
-              disabled={(step === 1 && !selectedStudent) || (step === 2 && selectedIds.length === 0)}
-              style={{
-                padding: '10px 24px', borderRadius: '8px', border: 'none', fontSize: '13px', fontWeight: 600, cursor: 'pointer',
-                background: ((step === 1 && !selectedStudent) || (step === 2 && selectedIds.length === 0)) ? '#86efac' : '#15803d',
-                color: '#fff',
-              }}
+            <button 
+              disabled={loading || (step === 2 && selectedIds.length === 0)}
+              onClick={() => step < 3 ? setStep(s => (s + 1) as any) : handleConfirm()}
+              style={{ flex: 2, padding: '14px', borderRadius: '12px', background: '#15803d', color: '#fff', border: 'none', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
             >
-              {step === 3 ? 'Confirmar pagamento' : 'Continuar'}
+              {loading ? <Loader2 size={20} className="animate-spin" /> : (step < 3 ? 'Continuar' : 'Confirmar Recebimento')}
             </button>
           </div>
         )}
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   )
 }
+
+function NovaDespesaModal({ onClose }: { onClose: () => void }) {
+  const [loading, setLoading] = useState(false)
+  const [data, setData] = useState({ categoria: 'Material', descricao: '', valor: 0, data: new Date().toISOString().split('T')[0] })
+  const createDespesaMutation = useCreateDespesa()
+
+  const handleSave = async () => {
+    if (!data.valor || !data.descricao) return
+    setLoading(true)
+    try {
+      await createDespesaMutation.mutateAsync(data)
+      onClose()
+    } catch (err: any) {
+      alert('Erro: ' + err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={modalOverlayStyle}>
+      <motion.div initial={{ scale: 0.95, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 20 }} style={{ ...modalContentStyle, maxWidth: '440px' }}>
+        <div style={{ padding: '24px 32px', borderBottom: '1px solid #f0fdf4', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#14532d', margin: 0 }}>Registar Saída de Caixa</h2>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><X size={24} /></button>
+        </div>
+        <div style={{ padding: '32px' }}>
+          <div style={{ marginBottom: '20px' }}>
+            <label style={labelStyle}>Categoria da Despesa</label>
+            <select value={data.categoria} onChange={e => setData(d => ({ ...d, categoria: e.target.value }))} style={fieldStyle}>
+              <option value="Material">Material Didático / Escritório</option>
+              <option value="Manutenção">Manutenção de Infraestrutura</option>
+              <option value="Serviços">Serviços de Terceiros</option>
+              <option value="Energia/Água">Contas de Consumo (Água/Luz)</option>
+              <option value="Salários">Complemento Salarial</option>
+              <option value="Outros">Outras Despesas</option>
+            </select>
+          </div>
+          <div style={{ marginBottom: '20px' }}>
+            <label style={labelStyle}>Descrição / Justificativa</label>
+            <input value={data.descricao} onChange={e => setData(d => ({ ...d, descricao: e.target.value }))} placeholder="Ex: Manutenção do Ar Condicionado" style={fieldStyle} />
+          </div>
+          <div style={{ marginBottom: '32px' }}>
+            <label style={labelStyle}>Valor Bruto (MT)</label>
+            <input type="number" value={data.valor} onChange={e => setData(d => ({ ...d, valor: Number(e.target.value) }))} style={{ ...fieldStyle, fontSize: '18px', fontWeight: 800, color: '#dc2626' }} />
+          </div>
+          <button 
+            disabled={loading}
+            onClick={handleSave} 
+            style={{ width: '100%', padding: '14px', borderRadius: '12px', background: '#dc2626', color: '#fff', border: 'none', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' }}
+          >
+            {loading ? <Loader2 size={20} className="animate-spin" /> : 'Confirmar Saída'}
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
+  )
+}
+
+const modalOverlayStyle = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '16px' } as const
+const modalContentStyle = { background: '#fff', borderRadius: '24px', width: '100%', maxWidth: '560px', display: 'flex', flexDirection: 'column', maxHeight: '90vh', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)' } as const
+const fieldStyle = { width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid #e5e7eb', background: '#f9fafb', fontSize: '14px', outline: 'none', boxSizing: 'border-box' as const, transition: 'all 0.2s' }
+const labelStyle = { display: 'block', fontSize: '11px', fontWeight: 800, color: '#374151', marginBottom: '8px', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }
